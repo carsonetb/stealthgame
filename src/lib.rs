@@ -11,6 +11,7 @@ use crate::engine::EnginePlugin;
 
 pub mod engine;
 pub mod input;
+pub mod legs;
 pub mod player;
 
 fn setup(mut commands: Commands) {

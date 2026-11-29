@@ -4,6 +4,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 pub mod bitmap;
 pub mod fabrik;
+pub mod skew;
 pub mod targets;
 pub mod tilemap;
 
@@ -57,7 +58,11 @@ impl Plugin for EnginePlugin {
         app.add_systems(PreUpdate, cursor_system);
         app.add_systems(
             FixedUpdate,
-            (targets::WalkingTarget::process_system, tilemap::process),
+            (
+                targets::WalkingTarget::process_system,
+                tilemap::process,
+                skew::update_quads,
+            ),
         );
     }
 }

@@ -9,22 +9,21 @@ use bevy::input::common_conditions::*;
 use bevy::prelude::*;
 
 use stealthgame::engine::{GRAVITY, tilemap};
-use stealthgame::init;
+use stealthgame::{init, legs};
 
 use stealthgame::engine::tilemap::create_tilemap_system;
 use stealthgame::input::{PlayerInput, movement};
 use stealthgame::player::{
-    player_angle_legs, player_animate, player_feet, player_hands, player_move, player_spawn,
-    player_stand,
+    player_angle_legs, player_animate, player_hands, player_spawn, player_stand,
 };
 
 fn main() {
     let mut app = App::new();
-    // app.add_plugins(PhysicsDebugPlugin);
+    app.add_plugins(PhysicsDebugPlugin);
 
     init(&mut app);
 
-    app.insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.12)));
+    // app.insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.12)));
     app.insert_resource(Gravity(Vec2::NEG_Y * GRAVITY));
     app.init_resource::<PlayerInput>();
     app.add_systems(
@@ -34,6 +33,7 @@ fn main() {
     app.add_systems(
         Update,
         (
+            // player.ron is in assets/player.ron, to avoid hardcoding values in the code.
             player_spawn("player.ron").run_if(input_just_pressed(MouseButton::Middle)),
             tilemap::edit,
             movement,
@@ -42,12 +42,12 @@ fn main() {
     app.add_systems(
         FixedUpdate,
         (
-            player_move,
+            legs::stand,
+            legs::locomote,
+            legs::render,
+            legs::animate,
             player_animate,
-            player_stand,
             player_hands,
-            player_feet,
-            player_angle_legs,
         ),
     );
 

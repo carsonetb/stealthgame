@@ -10,6 +10,7 @@ use bevy::ecs::system::ScheduleSystem;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::bitmap::{Bitmap, DIRECTIONS, Neighbors};
+use crate::engine::skew::{quad_bundle, quad_bundle_tile};
 use crate::engine::{CursorPos, load_ron};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +54,13 @@ impl TileSet {
 
     pub fn get_tile_index(&self, tile: UVec2) -> usize {
         tile.y as usize * self.width + tile.x as usize
+    }
+
+    pub fn get_atlas_size(&self) -> UVec2 {
+        UVec2::new(
+            self.width as u32 * self.tilesize.x,
+            self.height as u32 * self.tilesize.y,
+        )
     }
 }
 
@@ -188,7 +196,11 @@ pub fn create_tilemap_system(
     tileset: &'static str,
     physics: bool,
 ) -> ScheduleConfigs<ScheduleSystem> {
-    (move |mut commands: Commands, mut db: ResMut<AtlasDB>, mut assets: ResMut<AssetServer>| {
+    (move |mut commands: Commands,
+           mut db: ResMut<AtlasDB>,
+           mut assets: ResMut<AssetServer>,
+           mut meshes: ResMut<Assets<Mesh>>,
+           mut materials: ResMut<Assets<ColorMaterial>>| {
         db.load(&mut assets, tileset);
         let tileset: TileSet = load_ron(tileset).unwrap();
         let mut tilemap = TileMap::new(width, height, tileset.clone(), physics);
@@ -196,6 +208,21 @@ pub fn create_tilemap_system(
         let texture: Handle<Image> = assets.load(tileset.atlas.clone());
         let size = TilemapSize::new(width as u32, height as u32);
         let mut storage = TileStorage::empty(size);
+
+        commands.spawn(quad_bundle_tile(
+            &mut meshes,
+            &mut materials,
+            [
+                Vec2::new(0.0, 0.0),
+                Vec2::new(200.0, 0.0),
+                Vec2::new(300.0, 200.0),
+                Vec2::new(100.0, 200.0),
+            ],
+            texture.clone(),
+            Transform::from_xyz(0.0, 0.0, 0.0),
+            UVec2::new(8, 0),
+            &tileset,
+        ));
 
         let entity = commands.spawn_empty().id();
         for x in 0..size.x {
