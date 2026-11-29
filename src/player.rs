@@ -1,4 +1,4 @@
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use aseprite::prelude::*;
 use avian::{parry::either::IntoEither, prelude::*};
@@ -15,7 +15,7 @@ use crate::{
         targets::{WalkingState, WalkingTarget},
     },
     input::PlayerInput,
-    legs::{Elbow, Facing, Leg, Legged},
+    legs::{DesiredVelocity, Elbow, Facing, Leg, Legged},
 };
 
 #[derive(Component, Default, Clone, Serialize, Deserialize)]
@@ -71,18 +71,20 @@ pub fn player_spawn(player: &'static str) -> ScheduleConfigs<ScheduleSystem> {
 
         commands
             .spawn((
+                LockedAxes::ROTATION_LOCKED,
                 RigidBody::Dynamic,
                 Collider::circle(10.0),
                 Mass(1.0),
                 Dominance(1),
                 Restitution::new(0.1),
                 CollisionLayers::new(GameLayer::Player, [GameLayer::Default, GameLayer::Player]),
-                Transform::from_xyz(cursor.x, cursor.y, 0.0),
+                Transform::from_xyz(cursor.x, cursor.y, -1.0),
+                DesiredVelocity(Vec2::ZERO),
                 Legged {
                     facing: Facing::Left,
                     legs: vec![
                         Leg::new(
-                            vec![Vec2::new(0.4, -1.0), Vec2::new(0.5, -0.5)],
+                            vec![Vec2::new(0.2, -1.0)],
                             Vec2::new(3.0, 0.0),
                             Vec2::new(0.3, -1.0),
                             28.0,
@@ -92,7 +94,7 @@ pub fn player_spawn(player: &'static str) -> ScheduleConfigs<ScheduleSystem> {
                             Elbow::Down,
                         ),
                         Leg::new(
-                            vec![Vec2::new(-0.2, -1.0), Vec2::new(0.5, -0.5)],
+                            vec![Vec2::new(-0.2, -1.0)],
                             Vec2::new(-3.0, 0.0),
                             Vec2::new(-0.3, -1.0),
                             28.0,
@@ -111,7 +113,7 @@ pub fn player_spawn(player: &'static str) -> ScheduleConfigs<ScheduleSystem> {
                 parent.spawn((
                     AseAnimation {
                         aseprite: server.load(&player.spritesheet),
-                        animation: Animation::tag("stand"),
+                        animation: Animation::tag("stand").with_speed(0.0),
                     },
                     Sprite::default(),
                     Transform::from_xyz(-3.0, -8.0, 0.0).with_scale(Vec3::splat(3.0)),
@@ -130,18 +132,15 @@ pub fn player_spawn(player: &'static str) -> ScheduleConfigs<ScheduleSystem> {
                 //                         .with_max_distance(player.arm_max_distance)
                 //                         .with_local_anchor1(player.arm_offset),
                 //                 );
-
-                // uncomment for legs
-                //                 let left_leg_start = cursor + 0.0 + Vec2::NEG_Y * player.leg_length;
-                //                 let foot = parent.spawn(foot_bundle(&player, left_leg_start)).id();
-                //                 parent.spawn(leg_bundle(&player, left_leg_start, player_entity, foot));
-                //
-                //                 let right_leg_start = cursor - 20.0 + Vec2::NEG_Y * player.leg_length;
-                //                 let foot = parent.spawn(foot_bundle(&player, right_leg_start)).id();
-                //                 parent.spawn(leg_bundle(&player, right_leg_start, player_entity, foot));
             });
     })
     .into_configs()
+}
+
+pub fn player_move(input: Res<PlayerInput>, q_player: Query<&mut DesiredVelocity, With<Player>>) {
+    for mut desired in q_player {
+        **desired = **input * 100.0;
+    }
 }
 
 fn hand_bundle(player: &Player, x_offset: f32) -> impl Bundle {
@@ -159,62 +158,12 @@ fn hand_bundle(player: &Player, x_offset: f32) -> impl Bundle {
     )
 }
 
-// fn leg_bundle(player: &Player, start: Vec2, player_entity: Entity, foot: Entity) -> impl Bundle {
-//     (
-//         Leg(foot),
-//         Transform::from_xyz(0.0, 0.0, 0.0),
-//         WalkingTarget::new(
-//             player.step_max_distance,
-//             player.step_max_time,
-//             player.step_factor,
-//             player.step_tolerance,
-//             player.step_height,
-//             start,
-//         ),
-//         RayCaster::new(player.leg_offset, Dir2::NEG_Y)
-//             .with_max_distance(player.leg_length)
-//             .with_query_filter(SpatialQueryFilter::from_mask(GameLayer::Default)),
-//         DistanceJoint::new(player_entity, foot)
-//             .with_local_anchor1(player.leg_offset)
-//             .with_max_distance(f32::MAX)
-//             .with_compliance(0.005),
-//     )
-// }
-
-fn foot_bundle(player: &Player, start: Vec2) -> impl Bundle {
-    (
-        Foot,
-        RigidBody::Dynamic,
-        Collider::circle(player.foot_radius),
-        Mass(player.foot_mass),
-        Dominance(0),
-        Transform::from_xyz(start.x, start.y, 0.0),
-        CollisionLayers::new(
-            GameLayer::PlayerLegs,
-            [GameLayer::Default, GameLayer::Player, GameLayer::PlayerLegs],
-        ),
-    )
-}
-
-/// Angles player raycast towards the ground for stability.
-pub fn player_angle_legs(q_player: Query<(&Player, &Transform, &mut RayCaster)>) {
-    for (player, transform, mut raycast) in q_player {
-        let max = player.max_leg_rotation.to_radians();
-        let target = transform
-            .down()
-            .truncate()
-            .angle_to(Vec2::NEG_Y)
-            .clamp(-max, max);
-        raycast.direction = Dir2::from_angle(target - PI / 2.0);
-    }
-}
-
 /// Just flips the player back and forth based on movement direction right now.
 pub fn player_animate(
-    q_player: Query<(&Legged, &Children), With<Player>>,
+    q_player: Query<(&Legged, &GlobalTransform, &Children), With<Player>>,
     mut q_animation: Query<(&mut AseAnimation, &mut Transform)>,
 ) {
-    for (legged, children) in q_player {
+    for (legged, parent_transform, children) in q_player {
         for &child in children {
             if let Ok((mut animation, mut transform)) = q_animation.get_mut(child) {
                 match legged.facing {
@@ -222,44 +171,6 @@ pub fn player_animate(
                     Facing::Right => transform.scale.x = 3.0,
                 }
             }
-        }
-    }
-}
-
-/// Movement by applying a force, based on whether the leg raycast hits the ground.
-// pub fn player_move(
-//     input: Res<PlayerInput>,
-//     q_player: Query<(&Player, &GlobalTransform, &RayHits, Forces)>,
-// ) {
-//     for (player, transform, hits, mut forces) in q_player {
-//         if let Some(hit) = hits.first() {
-//             let point = transform.transform_point(Vec3::new(0.0, 0.8, 0.0)).xy();
-//             forces.apply_force_at_point(
-//                 **input * player.walk_force * ((player.leg_length - hit.distance) / 20.0).max(1.0),
-//                 point,
-//             );
-//         }
-//     }
-// }
-
-/// Sort of like a pid loop, it pushes the player up.
-/// the closer the player is to the ground, the more force can be applied (spring).
-/// There is damping so it doesn't bounce like a spring.
-pub fn player_stand(q_player: Query<(&Player, &RayHits, &Rotation, Forces)>) {
-    for (player, hits, rotation, mut forces) in q_player {
-        if let Some(hit) = hits.first() {
-            forces.apply_force(Vec2::new(
-                0.0,
-                player.leg_force * (player.leg_length - hit.distance),
-            ));
-            forces.apply_force(-forces.linear_velocity() * player.leg_damping);
-
-            forces.apply_torque(
-                rotation.angle_between(Rotation::from(0.0)).to_degrees()
-                    * player.angular_force
-                    * (player.leg_length - hit.distance),
-            );
-            forces.apply_torque(-forces.angular_velocity() * player.angular_damping);
         }
     }
 }
@@ -285,88 +196,3 @@ pub fn player_hands(
         }
     }
 }
-
-// Not used right now, you can uncomment the code above
-// to see the feet. It's super complex but it makes a mid walking animation.
-// pub fn player_feet(
-//     mut commands: Commands,
-//     q_player: Query<(&Player, &LinearVelocity, &GlobalTransform, &Children)>,
-//     mut q_legs: Query<(
-//         &Leg,
-//         &RayCaster,
-//         &RayHits,
-//         &mut WalkingTarget,
-//         &mut DistanceJoint,
-//     )>,
-//     mut q_feet: Query<(Entity, &RigidBody, &mut Position), (With<Foot>, Without<Player>)>,
-// ) {
-//     for (player, velocity, transform, children) in q_player {
-//         let mut any_stepping = false;
-//         let mut stepping_entity = None;
-//         for &child in children {
-//             if let Ok((leg, raycast, hits, mut target, mut joint)) = q_legs.get_mut(child) {
-//                 if let Some(data) = hits.first() {
-//                     joint.limits.max = f32::MAX;
-//
-//                     target.max_distance = velocity.x.abs() * 0.15;
-//                     let right = data.normal.rotate_angle(-velocity.x.signum() * PI / 2.0);
-//                     target.target = transform
-//                         .transform_point(
-//                             (raycast.origin + Vec2::NEG_Y * (data.distance - player.foot_radius))
-//                                 .extend(0.0),
-//                         )
-//                         .xy()
-//                         + right * velocity.x.abs() * 0.15;
-//
-//                     if let Ok((entity, &typ, mut position)) = q_feet.get_mut(leg.0) {
-//                         if typ == RigidBody::Dynamic {
-//                             commands.entity(entity).insert(RigidBody::Kinematic);
-//                         }
-//                         **position = target.pos;
-//                     }
-//
-//                     if target.state == WalkingState::Step {
-//                         any_stepping = true;
-//                         stepping_entity = Some(child);
-//                     }
-//                 } else {
-//                     joint.limits.max = player.leg_length;
-//
-//                     let mut pos = target.pos;
-//                     if let Ok((entity, &typ, position)) = q_feet.get_mut(leg.0) {
-//                         if typ == RigidBody::Kinematic {
-//                             // **velocity = target.velocity / 1.7;
-//                             commands.entity(entity).insert(RigidBody::Dynamic);
-//                         }
-//                         pos = **position;
-//                     }
-//                     target.state = WalkingState::Hold;
-//                     target.step_allowed = false;
-//                     target.pos = pos;
-//                 }
-//             }
-//         }
-//
-//         if !any_stepping {
-//             for &child in children {
-//                 if let Ok((_, _, _, target, _)) = q_legs.get(child) {
-//                     if target.should_step() {
-//                         any_stepping = true;
-//                         stepping_entity = Some(child);
-//                         break;
-//                     }
-//                 }
-//             }
-//         }
-//
-//         for &child in children {
-//             if let Ok((_, _, _, mut target, _)) = q_legs.get_mut(child) {
-//                 if Some(child) == stepping_entity {
-//                     target.step_allowed = true;
-//                 } else {
-//                     target.step_allowed = !any_stepping;
-//                 }
-//             }
-//         }
-//     }
-// }

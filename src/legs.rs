@@ -1,7 +1,14 @@
 use avian::prelude::*;
 use bevy::{math::ops::atan2, prelude::*};
 
-use crate::{engine::GameLayer, input::PlayerInput, player::Player};
+use crate::{
+    engine::GameLayer,
+    input::PlayerInput,
+    player::{Legs, Player},
+};
+
+#[derive(Component, Deref, DerefMut, Default, Debug, Clone)]
+pub struct DesiredVelocity(pub Vec2);
 
 /// Connected RigidBodies
 #[derive(Component, Default, Debug, Clone)]
@@ -163,17 +170,14 @@ pub fn stand(
     }
 }
 
-pub fn locomote(
-    input: Res<PlayerInput>,
-    mut query: Query<(Forces, &mut Legged), (With<RigidBody>, With<Player>)>,
-) {
-    for (mut forces, mut legged) in query.iter_mut() {
+pub fn locomote(mut query: Query<(Forces, &DesiredVelocity, &mut Legged), With<RigidBody>>) {
+    for (mut forces, desired, mut legged) in query.iter_mut() {
         // let mut discounted = 0;
         // if let Some(holding) = &legged.holding {
         //     discounted += holding.hands;
         // }
 
-        legged.facing = if input.0.x < 0.0 {
+        legged.facing = if desired.x < 0.0 {
             Facing::Left
         } else {
             Facing::Right
@@ -189,8 +193,36 @@ pub fn locomote(
             };
 
             let leverage = 1.0 - hit_data.distance / leg.length;
-            let force = 40.0 * (input.0 * 100.0 - forces.linear_velocity()) * (leverage - 0.05);
+            let force = 40.0 * (**desired - forces.linear_velocity()) * (leverage - 0.05);
             forces.apply_force(force);
+        }
+    }
+}
+
+pub fn jump(query: Query<(Forces, &DesiredVelocity, &Legged), With<Legs>>) {
+    for (mut forces, locomotor, legged) in query {
+        if locomotor.y > 0.0 && forces.linear_velocity().y > 0.0 {
+            for leg in &legged.legs {
+                if leg.stepping {
+                    continue;
+                }
+
+                let Some(hit_data) = leg.hit_data else {
+                    continue;
+                };
+
+                if hit_data.normal.x.abs() > 0.2 {
+                    continue;
+                }
+
+                let leverage = (1.0 - (hit_data.distance / leg.length - 0.7)).max(0.0);
+                forces.apply_linear_impulse(Vec2::new(
+                    (forces.linear_velocity().x.abs() * 0.02).max(1.0).min(1.5)
+                        * 10.0
+                        * forces.linear_velocity().x.signum(),
+                    (locomotor.y * leverage.min(0.95)).min(60.0),
+                ));
+            }
         }
     }
 }

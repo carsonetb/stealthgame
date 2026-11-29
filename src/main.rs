@@ -13,13 +13,11 @@ use stealthgame::{init, legs};
 
 use stealthgame::engine::tilemap::create_tilemap_system;
 use stealthgame::input::{PlayerInput, movement};
-use stealthgame::player::{
-    player_angle_legs, player_animate, player_hands, player_spawn, player_stand,
-};
+use stealthgame::player::{player_animate, player_hands, player_move, player_spawn};
 
 fn main() {
     let mut app = App::new();
-    app.add_plugins(PhysicsDebugPlugin);
+    // app.add_plugins(PhysicsDebugPlugin);
 
     init(&mut app);
 
@@ -28,7 +26,7 @@ fn main() {
     app.init_resource::<PlayerInput>();
     app.add_systems(
         Startup,
-        create_tilemap_system(50, 50, 20, 20, "tileset/example.ron", true),
+        create_tilemap_system(50, 50, "tileset/example.ron", true),
     );
     app.add_systems(
         Update,
@@ -45,9 +43,10 @@ fn main() {
             legs::stand,
             legs::locomote,
             legs::render,
-            legs::animate,
+            // legs::animate,
+            player_move,
             player_animate,
-            player_hands,
+            // player_hands,
         ),
     );
 

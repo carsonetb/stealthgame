@@ -9,6 +9,7 @@ pub mod targets;
 pub mod tilemap;
 
 pub const GRAVITY: f32 = 700.0;
+pub const SCALE: f32 = 3.0;
 
 #[derive(PhysicsLayer, Default)]
 pub enum GameLayer {

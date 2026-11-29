@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::bitmap::{Bitmap, DIRECTIONS, Neighbors};
 use crate::engine::skew::{quad_bundle, quad_bundle_tile};
-use crate::engine::{CursorPos, load_ron};
+use crate::engine::{CursorPos, SCALE, load_ron};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TileSet {
@@ -140,8 +140,9 @@ impl TileMap {
 pub fn process(q_tileset: Query<&mut TileMap>, mut q_tile: Query<&mut TileTextureIndex>) {
     for mut tileset in q_tileset {
         for (entity, index) in tileset.queue.drain(..) {
-            let mut tile = q_tile.get_mut(entity).unwrap();
-            tile.0 = index as u32
+            if let Ok(mut tile) = q_tile.get_mut(entity) {
+                tile.0 = index as u32
+            }
         }
     }
 }
@@ -152,8 +153,9 @@ pub fn edit(
     mouse_input: Res<ButtonInput<MouseButton>>,
     tilemap_query: Query<
         (
+            Entity,
             &mut TileMap,
-            &TileStorage,
+            &mut TileStorage,
             &TilemapSize,
             &TilemapGridSize,
             &TilemapTileSize,
@@ -164,10 +166,19 @@ pub fn edit(
         Without<Camera2d>,
     >,
 ) {
-    for (mut tilemap, storage, map_size, grid_size, tile_size, map_type, anchor, transform) in
-        tilemap_query
+    for (
+        tilemap_entity,
+        mut tilemap,
+        mut storage,
+        map_size,
+        grid_size,
+        tile_size,
+        map_type,
+        anchor,
+        transform,
+    ) in tilemap_query
     {
-        if let Some(position) = TilePos::from_world_pos(
+        if let Some(pos) = TilePos::from_world_pos(
             &(cursor.0 / transform.scale().xy()),
             map_size,
             grid_size,
@@ -175,14 +186,47 @@ pub fn edit(
             map_type,
             anchor,
         ) {
-            let entity = storage.get(&position).unwrap();
-            if mouse_input.pressed(MouseButton::Right) {
-                commands.entity(entity).insert(ColliderDisabled);
-                tilemap.set_tile_bit(position.into(), false);
+            let (tile_width, tile_height) =
+                (tilemap.tileset.tilesize.x, tilemap.tileset.tilesize.y);
+            let (width, height) = (tilemap.width, tilemap.height);
+
+            if mouse_input.pressed(MouseButton::Left)
+                && let None = storage.get(&pos)
+            {
+                let mut entity = commands.spawn(TileBundle {
+                    position: pos,
+                    tilemap_id: TilemapId(tilemap_entity),
+                    texture_index: TileTextureIndex(
+                        tilemap.tileset.get_tile_index(tilemap.tileset.empty) as u32,
+                    ),
+                    ..Default::default()
+                });
+                if tilemap.physics {
+                    entity.insert((
+                        ColliderDisabled,
+                        DebugRender::none(),
+                        RigidBody::Static,
+                        Collider::rectangle(tile_width as f32 * SCALE, tile_height as f32 * SCALE),
+                        Transform::from_xyz(
+                            (pos.x * tile_width) as f32 * SCALE
+                                - ((width - 1) as u32 * tile_width) as f32 * SCALE / 2.0,
+                            (pos.y * tile_height) as f32 * SCALE
+                                - ((height - 1) as u32 * tile_height) as f32 * SCALE / 2.0,
+                            0.0,
+                        ),
+                    ));
+                }
+                let entity = entity.id();
+                tilemap.tiles[pos.y as usize * width + pos.x as usize] = entity;
+                tilemap.set_tile_bit(pos.into(), true);
+                storage.set(&pos, entity);
             }
-            if mouse_input.pressed(MouseButton::Left) {
-                commands.entity(entity).remove::<ColliderDisabled>();
-                tilemap.set_tile_bit(position.into(), true);
+            if mouse_input.pressed(MouseButton::Right)
+                && let Some(entity) = storage.get(&pos)
+            {
+                commands.entity(entity).despawn();
+                tilemap.set_tile_bit(pos.into(), false);
+                storage.remove(&pos);
             }
         }
     }
@@ -191,8 +235,6 @@ pub fn edit(
 pub fn create_tilemap_system(
     width: usize,
     height: usize,
-    tile_width: u32,
-    tile_height: u32,
     tileset: &'static str,
     physics: bool,
 ) -> ScheduleConfigs<ScheduleSystem> {
@@ -209,20 +251,23 @@ pub fn create_tilemap_system(
         let size = TilemapSize::new(width as u32, height as u32);
         let mut storage = TileStorage::empty(size);
 
-        commands.spawn(quad_bundle_tile(
-            &mut meshes,
-            &mut materials,
-            [
-                Vec2::new(0.0, 0.0),
-                Vec2::new(200.0, 0.0),
-                Vec2::new(300.0, 200.0),
-                Vec2::new(100.0, 200.0),
-            ],
-            texture.clone(),
-            Transform::from_xyz(0.0, 0.0, 0.0),
-            UVec2::new(8, 0),
-            &tileset,
-        ));
+        // commands.spawn(quad_bundle_tile(
+        //     &mut meshes,
+        //     &mut materials,
+        //     [
+        //         Vec2::new(0.0, 0.0),
+        //         Vec2::new(200.0, 0.0),
+        //         Vec2::new(300.0, 200.0),
+        //         Vec2::new(100.0, 200.0),
+        //     ],
+        //     texture.clone(),
+        //     Transform::from_xyz(0.0, 0.0, 0.0),
+        //     UVec2::new(8, 0),
+        //     &tileset,
+        // ));
+        //
+        let scale = 3.0;
+        let (tile_width, tile_height) = (tileset.tilesize.x, tileset.tilesize.y);
 
         let entity = commands.spawn_empty().id();
         for x in 0..size.x {
@@ -231,19 +276,19 @@ pub fn create_tilemap_system(
                 let mut entity = commands.spawn(TileBundle {
                     position,
                     tilemap_id: TilemapId(entity),
-                    texture_index: TileTextureIndex(tileset.get_tile_index(tileset.empty) as u32),
+                    texture_index: TileTextureIndex(tileset.get_tile_index(tileset.default) as u32),
                     ..Default::default()
                 });
                 if physics {
                     entity.insert((
-                        ColliderDisabled,
                         DebugRender::none(),
                         RigidBody::Static,
-                        Collider::rectangle(tile_width as f32 * 2.0, tile_height as f32 * 2.0),
+                        Collider::rectangle(tile_width as f32 * scale, tile_height as f32 * scale),
                         Transform::from_xyz(
-                            (x * tile_width * 2) as f32 - ((width - 1) as u32 * tile_width) as f32,
-                            (y * tile_height * 2) as f32
-                                - ((height - 1) as u32 * tile_height) as f32,
+                            (x * tile_width) as f32 * scale
+                                - ((width - 1) as u32 * tile_width) as f32 * scale / 2.0,
+                            (y * tile_height) as f32 * scale
+                                - ((height - 1) as u32 * tile_height) as f32 * scale / 2.0,
                             0.0,
                         ),
                     ));
@@ -266,7 +311,7 @@ pub fn create_tilemap_system(
             texture: TilemapTexture::Single(texture),
             tile_size,
             anchor: TilemapAnchor::Center,
-            transform: Transform::from_scale(Vec3::new(2.0, 2.0, 1.0)),
+            transform: Transform::from_scale(Vec3::new(scale, scale, 1.0)),
             ..Default::default()
         });
         commands.entity(entity).insert(tilemap);
