@@ -1,5 +1,5 @@
 TileSet(
-    atlas:"tileset/bricks.png",
+    atlas:"tileset/bricks_grey.png",
     width:16,
     height:8,
     tilesize:(20,20),
