@@ -50,7 +50,7 @@ fn main() {
             (
                 setup,
                 create_tilemap_system(50, 50, "tileset/bricks.ron", true),
-                // editor.spawn(),
+                editor.spawn(),
             ),
         )
         .add_systems(

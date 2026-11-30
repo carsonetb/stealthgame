@@ -1,40 +1,136 @@
 use bevy::{
     feathers::{
-        controls::{FeathersNumberInput, FeathersSelect, NumberInputValue, list_rows_from_strings},
-        display::label,
+        containers::{
+            group, group_body, group_header, pane, pane_body, pane_header, subpane, subpane_body,
+            subpane_header,
+        },
+        controls::{
+            FeathersCheckbox, FeathersNumberInput, FeathersSelect, NumberInputValue,
+            list_rows_from_strings,
+        },
+        display::{caption, label},
         theme::ThemeBackgroundColor,
         tokens,
     },
     prelude::*,
+    ui::Checked,
+    ui_widgets::{ValueChange, checkbox_self_update},
 };
+
+macro_rules! widget_names {
+    ($($Name:ident),* $(,)?) => {
+        $(
+            #[derive(Component, Default, Debug, Clone, Copy)]
+            pub struct $Name;
+        )*
+    };
+}
+
+widget_names!(
+    TilesetSelection,
+    LayerInput,
+    AutotileCheckbox,
+    PhysicsCheckbox,
+);
 
 pub fn editor() -> impl Scene {
     bsn! {
         Node {
-            width: percent(20),
-            height: percent(20),
-            left: px(20),
-            top: px(20),
-            padding: px(8),
-            align_items: AlignItems::Start,
-            justify_content: JustifyContent::Start,
-            display: Display::Flex,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(8),
+            width: percent(100),
+            height: percent(100),
+            padding: px(20),
         }
-        ThemeBackgroundColor(tokens::WINDOW_BG)
         Children [
-            @label("Editor Goes Below:")
-            --
-            @FeathersSelect {
-                @options: list_rows_from_strings([
-                    "Bricks",
-                    "Rocks",
-                    "Example"
-                ], Some(0)),
+            Node {
+                width: percent(20),
+                height: percent(100),
+                padding: px(8),
+                align_items: AlignItems::Start,
+                justify_content: JustifyContent::Start,
+                display: Display::Flex,
+                flex_direction: FlexDirection::Column,
+                row_gap: px(8),
             }
-            --
-            @FeathersNumberInput
+            ThemeBackgroundColor(tokens::WINDOW_BG)
+            Children [
+                @pane() Children [
+                    @pane_header() Children [
+                        @caption("Level editor")
+                    ]
+                    --
+                    @pane_body() Children [
+                        @tilemap_editor()
+                    ]
+                ]
+            ]
         ]
+    }
+}
+
+fn tilemap_editor() -> impl Scene {
+    bsn! {
+        @subpane() Children [
+            @subpane_header() Children [
+                @caption("Tilemaps")
+            ]
+            --
+            @subpane_body()
+            Children [
+                @horizontal()
+                Children [
+                    @label("TileSet: ")
+                    --
+                    TilesetSelection
+                    @FeathersSelect {
+                        @options: list_rows_from_strings([
+                            "tileset/bricks.ron",
+                            "tileset/example.ron",
+                            "tileset/rocks.ron",
+                        ], Some(0)),
+                    }
+                ]
+                --
+                @horizontal()
+                Children [
+                    @label("Layer: ")
+                    --
+                    LayerInput
+                    @FeathersNumberInput
+                    NumberInputValue::I32(0)
+                    Node {
+                        width: px(60.0),
+                    }
+                ]
+                --
+                AutotileCheckbox
+                @checkbox("Autotile")
+                on(checkbox_self_update)
+                --
+                PhysicsCheckbox
+                @checkbox("Physics")
+                on(checkbox_self_update)
+            ]
+        ]
+    }
+}
+
+fn checkbox(cap: &str) -> impl Scene {
+    bsn! {
+        @FeathersCheckbox {
+            @caption: bsn! { @caption(cap) }
+        }
+        Checked
+    }
+}
+
+fn horizontal() -> impl Scene {
+    bsn! {
+        Node {
+            display: Display::Flex,
+            flex_direction: FlexDirection::Row,
+            column_gap: px(6),
+            align_items: AlignItems::Start,
+            justify_content: JustifyContent::SpaceBetween,
+        }
     }
 }
