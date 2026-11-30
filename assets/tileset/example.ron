@@ -53,6 +53,6 @@ TileSet(
         ((true,true,true,true,true,false,true,false)):(10,3),
         ((true,true,false,true,false,false,false,false)):(11,3),
     },
-    default:(0,0),
+    default:(9,2),
     empty:(10,1)
 )

@@ -32,7 +32,7 @@ pub struct Bitmap {
 impl Bitmap {
     pub fn new(width: usize, height: usize, offset: IVec2) -> Self {
         Self {
-            values: vec![false; width * height],
+            values: vec![true; width * height],
             width,
             height,
             offset,
