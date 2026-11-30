@@ -26,7 +26,7 @@ fn main() {
     app.init_resource::<PlayerInput>();
     app.add_systems(
         Startup,
-        create_tilemap_system(50, 50, "tileset/bricks.ron", true),
+        create_tilemap_system(50, 50, "tileset/rocks.ron", true),
     );
     app.add_systems(
         Update,
