@@ -16,6 +16,9 @@ use bevy::{
     ui::Checked,
     ui_widgets::{ValueChange, checkbox_self_update},
 };
+use tiles::prelude::*;
+
+use crate::engine::tilemap::{TileMap, TilemapDB};
 
 macro_rules! widget_names {
     ($($Name:ident),* $(,)?) => {
@@ -96,6 +99,30 @@ fn tilemap_editor() -> impl Scene {
             Children [
                 @horizontal()
                 Children [
+                    @label("Layer: ")
+                    --
+                    EditorLayerInput
+                    @FeathersNumberInput
+                    NumberInputValue::I32(0)
+                    Node {
+                        width: px(60.0),
+                    }
+                    on(|change: On<ValueChange<i32>>, mut commands: Commands, mut state: ResMut<EditorState>, tilemap_db: Res<TilemapDB>, q_tilemap: Query<&TileMap>, q_physics: Query<Entity, With<PhysicsCheckbox>>| {
+                        state.tilemap_layer = change.value;
+                        if let Some(entity) = tilemap_db.tilemaps.get(&state.tilemap_layer) {
+                            let tilemap = q_tilemap.get(*entity).unwrap();
+                            let mut checkbox = commands.entity(q_physics.single().unwrap());
+                            if tilemap.physics {
+                                checkbox.insert(Checked);
+                            } else {
+                                checkbox.remove::<Checked>();
+                            }
+                        }
+                    })
+                ]
+                --
+                @horizontal()
+                Children [
                     @label("TileSet: ")
                     --
                     TilesetSelection
@@ -108,28 +135,19 @@ fn tilemap_editor() -> impl Scene {
                     }
                 ]
                 --
-                @horizontal()
-                Children [
-                    @label("Layer: ")
-                    --
-                    EditorLayerInput
-                    @FeathersNumberInput
-                    NumberInputValue::I32(0)
-                    Node {
-                        width: px(60.0),
-                    }
-                    on(|change: On<ValueChange<i32>>, mut state: ResMut<EditorState>| {
-                        state.tilemap_layer = change.value;
-                    })
-                ]
-                --
                 AutotileCheckbox
                 @checkbox("Autotile")
                 on(checkbox_self_update)
+                on(|change: On<ValueChange<bool>>, mut state: ResMut<EditorState>| {
+                    state.tilemap_autotile = change.value;
+                })
                 --
                 PhysicsCheckbox
                 @checkbox("Physics")
                 on(checkbox_self_update)
+                on(|change: On<ValueChange<bool>>, mut state: ResMut<EditorState>| {
+                    state.tilemap_physics = change.value;
+                })
             ]
         ]
     }
