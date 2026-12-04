@@ -20,6 +20,9 @@ use input::{PlayerInput, movement};
 use player::{player_animate, player_hands, player_move, player_spawn};
 use tiles::TilemapPlugin;
 
+use crate::editor::EditorState;
+use crate::engine::tilemap::{TilemapDB, spawn_tilemaps};
+
 pub mod editor;
 pub mod engine;
 pub mod input;
@@ -36,7 +39,9 @@ fn main() {
             DefaultPlugins.set(ImagePlugin::default_nearest()),
             TilemapPlugin,
             PhysicsPlugins::default(),
-            EnginePlugin,
+            EnginePlugin {
+                layers: "layers.ron",
+            },
             AsepriteUltraPlugin,
             FeathersPlugins,
             // PhysicsDebugPlugin,
@@ -45,20 +50,13 @@ fn main() {
         .insert_resource(UiTheme(create_dark_theme()))
         .insert_resource(Gravity(Vec2::NEG_Y * GRAVITY))
         .init_resource::<PlayerInput>()
-        .add_systems(
-            Startup,
-            (
-                setup,
-                create_tilemap_system(50, 50, "tileset/bricks.ron", true),
-                editor.spawn(),
-            ),
-        )
+        .init_resource::<EditorState>()
+        .add_systems(Startup, (setup, editor.spawn()))
         .add_systems(
             Update,
             (
                 // player.ron is in assets/player.ron, to avoid hardcoding values in the code.
                 player_spawn("player.ron").run_if(input_just_pressed(MouseButton::Middle)),
-                tilemap::edit,
                 movement,
             ),
         )

@@ -2,6 +2,8 @@ use avian::prelude::*;
 use bevy::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
 
+use crate::engine::tilemap::{TilemapDB, spawn_tilemaps};
+
 pub mod bitmap;
 pub mod fabrik;
 pub mod skew;
@@ -48,15 +50,19 @@ pub fn store_ron<T: Serialize>(file: &str, value: T) {
     std::fs::write(format!("assets/{file}"), string).unwrap();
 }
 
-pub struct EnginePlugin;
+pub struct EnginePlugin {
+    pub layers: &'static str,
+}
 
 impl Plugin for EnginePlugin {
     fn build(&self, app: &mut App) {
         app.init_gizmo_group::<DefaultGizmoConfigGroup>();
         app.init_resource::<CursorPos>();
         app.insert_resource(tilemap::AtlasDB::new());
+        app.insert_resource(TilemapDB::new(self.layers));
 
-        app.add_systems(PreUpdate, cursor_system);
+        app.add_systems(Startup, spawn_tilemaps(self.layers));
+        app.add_systems(PreUpdate, (cursor_system, tilemap::edit));
         app.add_systems(
             FixedUpdate,
             (

@@ -28,10 +28,29 @@ macro_rules! widget_names {
 
 widget_names!(
     TilesetSelection,
-    LayerInput,
+    EditorLayerInput,
     AutotileCheckbox,
     PhysicsCheckbox,
 );
+
+#[derive(Resource, Debug, Clone)]
+pub struct EditorState {
+    pub tilemap_layer: i32,
+    pub tilemap_selection: &'static str,
+    pub tilemap_autotile: bool,
+    pub tilemap_physics: bool,
+}
+
+impl Default for EditorState {
+    fn default() -> Self {
+        Self {
+            tilemap_layer: 0,
+            tilemap_selection: "tileset/bricks.ron",
+            tilemap_autotile: true,
+            tilemap_physics: true,
+        }
+    }
+}
 
 pub fn editor() -> impl Scene {
     bsn! {
@@ -93,12 +112,15 @@ fn tilemap_editor() -> impl Scene {
                 Children [
                     @label("Layer: ")
                     --
-                    LayerInput
+                    EditorLayerInput
                     @FeathersNumberInput
                     NumberInputValue::I32(0)
                     Node {
                         width: px(60.0),
                     }
+                    on(|change: On<ValueChange<i32>>, mut state: ResMut<EditorState>| {
+                        state.tilemap_layer = change.value;
+                    })
                 ]
                 --
                 AutotileCheckbox

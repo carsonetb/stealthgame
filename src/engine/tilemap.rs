@@ -5,10 +5,11 @@ use bevy::prelude::*;
 use tiles::prelude::*;
 
 use bevy::ecs::relationship::RelationshipSourceCollection;
-use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::schedule::{Chain, ScheduleConfigs};
 use bevy::ecs::system::ScheduleSystem;
 use serde::{Deserialize, Serialize};
 
+use crate::editor::EditorState;
 use crate::engine::bitmap::{Bitmap, DIRECTIONS, Neighbors};
 use crate::engine::skew::{quad_bundle, quad_bundle_tile};
 use crate::engine::{CursorPos, SCALE, load_ron};
@@ -91,10 +92,11 @@ pub struct TileMap {
     bitmap: Bitmap,
     tileset: TileSet,
     pub physics: bool,
+    pub depth: i32,
 }
 
 impl TileMap {
-    pub fn new(width: usize, height: usize, tileset: TileSet, physics: bool) -> Self {
+    pub fn new(width: usize, height: usize, tileset: TileSet, depth: i32, physics: bool) -> Self {
         Self {
             width,
             height,
@@ -102,6 +104,7 @@ impl TileMap {
             queue: Vec::new(),
             tileset,
             tiles: vec![Entity::new(); width * height],
+            depth,
             physics,
         }
     }
@@ -150,6 +153,7 @@ pub fn process(q_tileset: Query<&mut TileMap>, mut q_tile: Query<&mut TileTextur
 pub fn edit(
     mut commands: Commands,
     cursor: Res<CursorPos>,
+    editor: Res<EditorState>,
     mouse_input: Res<ButtonInput<MouseButton>>,
     tilemap_query: Query<
         (
@@ -178,6 +182,10 @@ pub fn edit(
         transform,
     ) in tilemap_query
     {
+        if tilemap.depth != editor.tilemap_layer {
+            continue;
+        }
+
         if let Some(pos) = TilePos::from_world_pos(
             &(cursor.0 / transform.scale().xy()),
             map_size,
@@ -232,22 +240,24 @@ pub fn edit(
     }
 }
 
-pub fn create_tilemap_system(
-    width: usize,
-    height: usize,
-    tileset: &'static str,
-    // depth: u32,
-    physics: bool,
-) -> ScheduleConfigs<ScheduleSystem> {
+pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
     (move |mut commands: Commands,
-           // mut tilemap_db: ResMut<TilemapDB>,
+           mut tilemap_db: ResMut<TilemapDB>,
            mut atlas_db: ResMut<AtlasDB>,
            mut assets: ResMut<AssetServer>,
            mut meshes: ResMut<Assets<Mesh>>,
            mut materials: ResMut<Assets<ColorMaterial>>| {
-        atlas_db.load(&mut assets, tileset);
-        let tileset: TileSet = load_ron(tileset).unwrap();
-        let mut tilemap = TileMap::new(width, height, tileset.clone(), physics);
+        let TilemapSpawnInfo {
+            depth: z,
+            tileset,
+            physics,
+        } = tilemap_db.depths.depths[&depth].clone();
+        let width = tilemap_db.depths.width;
+        let height = tilemap_db.depths.height;
+
+        atlas_db.load(&mut assets, &tileset);
+        let tileset: TileSet = load_ron(&tileset).unwrap();
+        let mut tilemap = TileMap::new(width, height, tileset.clone(), depth, physics);
 
         let texture: Handle<Image> = assets.load(tileset.atlas.clone());
         let size = TilemapSize::new(width as u32, height as u32);
@@ -272,7 +282,7 @@ pub fn create_tilemap_system(
         let (tile_width, tile_height) = (tileset.tilesize.x, tileset.tilesize.y);
 
         let entity = commands.spawn_empty().id();
-        // tilemap_db.add_tilemap(depth, entity);
+        tilemap_db.add_tilemap(depth, entity);
 
         for x in 0..size.x {
             for y in 0..size.y {
@@ -293,7 +303,7 @@ pub fn create_tilemap_system(
                                 - ((width - 1) as u32 * tile_width) as f32 * scale / 2.0,
                             (y * tile_height) as f32 * scale
                                 - ((height - 1) as u32 * tile_height) as f32 * scale / 2.0,
-                            0.0,
+                            z,
                         ),
                     ));
                 }
@@ -315,7 +325,8 @@ pub fn create_tilemap_system(
             texture: TilemapTexture::Single(texture),
             tile_size,
             anchor: TilemapAnchor::Center,
-            transform: Transform::from_scale(Vec3::new(scale, scale, 1.0)),
+            transform: Transform::from_scale(Vec3::new(scale, scale, 1.0))
+                .with_translation(Vec3::new(0.0, 0.0, z)),
             ..Default::default()
         });
         commands.entity(entity).insert(tilemap);
@@ -325,33 +336,51 @@ pub fn create_tilemap_system(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TilemapSpawnInfo {
-    depth: f32,
-    tileset: String,
-    physics: bool,
+    pub depth: f32,
+    pub tileset: String,
+    pub physics: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerInfo {
-    pub depths: HashMap<u32, TilemapSpawnInfo>,
+    pub depths: HashMap<i32, TilemapSpawnInfo>,
+    pub width: usize,
+    pub height: usize,
 }
 
 #[derive(Resource, Debug, Clone)]
 pub struct TilemapDB {
-    pub tilemaps: HashMap<u32, Entity>,
+    pub tilemaps: HashMap<i32, Entity>,
     pub depths: LayerInfo,
 }
 
 impl TilemapDB {
-    pub fn new(depth_info: &str) -> Self {
+    pub fn new(layer_info: &str) -> Self {
         Self {
             tilemaps: HashMap::new(),
-            depths: load_ron(depth_info).unwrap(),
+            depths: load_ron(layer_info).unwrap(),
         }
     }
 
-    pub fn add_tilemap(&mut self, depth: u32, entity: Entity) {
+    pub fn add_tilemap(&mut self, depth: i32, entity: Entity) {
         if self.tilemaps.insert(depth, entity).is_some() {
             panic!("Two tilemaps with the same depth!")
         }
+    }
+}
+
+pub fn spawn_tilemaps(layer_info: &str) -> ScheduleConfigs<ScheduleSystem> {
+    let info: LayerInfo = load_ron(layer_info).unwrap();
+
+    let configs = info
+        .depths
+        .keys()
+        .map(|d| create_tilemap_system(*d))
+        .collect::<Vec<_>>();
+
+    ScheduleConfigs::Configs {
+        configs,
+        collective_conditions: Vec::new(),
+        metadata: Chain::default(),
     }
 }

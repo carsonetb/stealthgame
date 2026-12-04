@@ -1,0 +1,16 @@
+LayerInfo(
+    depths: {
+        0: (
+            depth: 0.0,
+            tileset: "tileset/bricks.ron",
+            physics: true,
+        ),
+        1: (
+            depth: 0.1,
+            tileset: "tileset/rocks.ron",
+            physics: true,
+        ),
+    },
+    width: 50,
+    height: 50,
+)
