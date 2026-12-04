@@ -236,14 +236,16 @@ pub fn create_tilemap_system(
     width: usize,
     height: usize,
     tileset: &'static str,
+    // depth: u32,
     physics: bool,
 ) -> ScheduleConfigs<ScheduleSystem> {
     (move |mut commands: Commands,
-           mut db: ResMut<AtlasDB>,
+           // mut tilemap_db: ResMut<TilemapDB>,
+           mut atlas_db: ResMut<AtlasDB>,
            mut assets: ResMut<AssetServer>,
            mut meshes: ResMut<Assets<Mesh>>,
            mut materials: ResMut<Assets<ColorMaterial>>| {
-        db.load(&mut assets, tileset);
+        atlas_db.load(&mut assets, tileset);
         let tileset: TileSet = load_ron(tileset).unwrap();
         let mut tilemap = TileMap::new(width, height, tileset.clone(), physics);
 
@@ -270,6 +272,8 @@ pub fn create_tilemap_system(
         let (tile_width, tile_height) = (tileset.tilesize.x, tileset.tilesize.y);
 
         let entity = commands.spawn_empty().id();
+        // tilemap_db.add_tilemap(depth, entity);
+
         for x in 0..size.x {
             for y in 0..size.y {
                 let position = TilePos::new(x, y);
@@ -317,4 +321,37 @@ pub fn create_tilemap_system(
         commands.entity(entity).insert(tilemap);
     })
     .into_configs()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TilemapSpawnInfo {
+    depth: f32,
+    tileset: String,
+    physics: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayerInfo {
+    pub depths: HashMap<u32, TilemapSpawnInfo>,
+}
+
+#[derive(Resource, Debug, Clone)]
+pub struct TilemapDB {
+    pub tilemaps: HashMap<u32, Entity>,
+    pub depths: LayerInfo,
+}
+
+impl TilemapDB {
+    pub fn new(depth_info: &str) -> Self {
+        Self {
+            tilemaps: HashMap::new(),
+            depths: load_ron(depth_info).unwrap(),
+        }
+    }
+
+    pub fn add_tilemap(&mut self, depth: u32, entity: Entity) {
+        if self.tilemaps.insert(depth, entity).is_some() {
+            panic!("Two tilemaps with the same depth!")
+        }
+    }
 }

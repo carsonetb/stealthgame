@@ -42,7 +42,6 @@ pub fn editor() -> impl Scene {
         }
         Children [
             Node {
-                width: percent(20),
                 height: percent(100),
                 padding: px(8),
                 align_items: AlignItems::Start,
