@@ -8,6 +8,7 @@ bevy = { version = "0.20.1", features = [
     "serialize",
     "debug",
     "bevy_feathers",
+    "file_watcher",
 ] }
 bevy_dylib = "0.20.1"
 avian = { version = "0.8.0", package = "avian2d" }

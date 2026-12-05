@@ -92,11 +92,19 @@ pub struct TileMap {
     bitmap: Bitmap,
     tileset: TileSet,
     pub physics: bool,
+    pub autotile: bool,
     pub depth: i32,
 }
 
 impl TileMap {
-    pub fn new(width: usize, height: usize, tileset: TileSet, depth: i32, physics: bool) -> Self {
+    pub fn new(
+        width: usize,
+        height: usize,
+        tileset: TileSet,
+        depth: i32,
+        autotile: bool,
+        physics: bool,
+    ) -> Self {
         Self {
             width,
             height,
@@ -106,6 +114,7 @@ impl TileMap {
             tiles: vec![Entity::new(); width * height],
             depth,
             physics,
+            autotile,
         }
     }
 
@@ -131,6 +140,10 @@ impl TileMap {
     pub fn set_tile_bit(&mut self, pos: UVec2, value: bool) {
         self.set_tile_bit_basic(pos, value);
 
+        if !self.autotile {
+            return;
+        }
+
         for direction in DIRECTIONS {
             let pos = pos.as_ivec2() + direction;
             if let Some(bit) = self.bitmap.get(pos) {
@@ -150,10 +163,67 @@ pub fn process(q_tileset: Query<&mut TileMap>, mut q_tile: Query<&mut TileTextur
     }
 }
 
+fn tilemap_clear(
+    commands: &mut Commands,
+    tilemap: &mut TileMap,
+    storage: &mut TileStorage,
+    q_tiles: &Query<&TilePos>,
+) {
+    for entity in storage.clone().iter() {
+        if let Some(entity) = entity {
+            let pos = q_tiles.get(*entity).unwrap();
+            commands.entity(*entity).despawn();
+            tilemap.set_tile_bit(pos.into(), false);
+            storage.remove(&pos);
+        }
+    }
+}
+
+fn tilemap_fill(
+    commands: &mut Commands,
+    tilemap_entity: Entity,
+    tilemap: &mut TileMap,
+    storage: &mut TileStorage,
+    map_size: &TilemapSize,
+) {
+    let (tile_width, tile_height) = (tilemap.tileset.tilesize.x, tilemap.tileset.tilesize.y);
+    let (width, height) = (tilemap.width, tilemap.height);
+    for x in 0..map_size.x {
+        for y in 0..map_size.y {
+            let position = TilePos::new(x, y);
+            let mut entity = commands.spawn(TileBundle {
+                position,
+                tilemap_id: TilemapId(tilemap_entity),
+                texture_index: TileTextureIndex(
+                    tilemap.tileset.get_tile_index(tilemap.tileset.default) as u32,
+                ),
+                ..Default::default()
+            });
+            if tilemap.physics {
+                entity.insert((
+                    DebugRender::none(),
+                    RigidBody::Static,
+                    Collider::rectangle(tile_width as f32 * SCALE, tile_height as f32 * SCALE),
+                    Transform::from_xyz(
+                        (x * tile_width) as f32 * SCALE
+                            - ((width - 1) as u32 * tile_width) as f32 * SCALE / 2.0,
+                        (y * tile_height) as f32 * SCALE
+                            - ((height - 1) as u32 * tile_height) as f32 * SCALE / 2.0,
+                        0.0,
+                    ),
+                ));
+            }
+            let entity = entity.id();
+            tilemap.tiles[position.y as usize * tilemap.width + position.x as usize] = entity;
+            storage.set(&position, entity);
+        }
+    }
+}
+
 pub fn edit(
     mut commands: Commands,
     cursor: Res<CursorPos>,
-    editor: Res<EditorState>,
+    mut editor: ResMut<EditorState>,
     mouse_input: Res<ButtonInput<MouseButton>>,
     tilemap_query: Query<
         (
@@ -187,6 +257,8 @@ pub fn edit(
             continue;
         }
 
+        let tilemap = tilemap.as_mut();
+
         let (tile_width, tile_height) = (tilemap.tileset.tilesize.x, tilemap.tileset.tilesize.y);
         let (width, height) = (tilemap.width, tilemap.height);
 
@@ -219,6 +291,24 @@ pub fn edit(
             }
         }
 
+        tilemap.autotile = editor.tilemap_autotile;
+
+        if editor.tilemap_clear {
+            tilemap_clear(&mut commands, tilemap, &mut storage, &q_tiles);
+            editor.tilemap_clear = false;
+        }
+
+        if editor.tilemap_fill {
+            tilemap_fill(
+                &mut commands,
+                tilemap_entity,
+                tilemap,
+                &mut storage,
+                map_size,
+            );
+            editor.tilemap_fill = false;
+        }
+
         if let Some(pos) = TilePos::from_world_pos(
             &(cursor.0 / transform.scale().xy()),
             map_size,
@@ -234,7 +324,7 @@ pub fn edit(
                     position: pos,
                     tilemap_id: TilemapId(tilemap_entity),
                     texture_index: TileTextureIndex(
-                        tilemap.tileset.get_tile_index(tilemap.tileset.empty) as u32,
+                        tilemap.tileset.get_tile_index(tilemap.tileset.default) as u32,
                     ),
                     ..Default::default()
                 });
@@ -279,13 +369,14 @@ pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
             depth: z,
             tileset,
             physics,
+            autotile,
         } = tilemap_db.depths.depths[&depth].clone();
         let width = tilemap_db.depths.width;
         let height = tilemap_db.depths.height;
 
         atlas_db.load(&mut assets, &tileset);
         let tileset: TileSet = load_ron(&tileset).unwrap();
-        let mut tilemap = TileMap::new(width, height, tileset.clone(), depth, physics);
+        let mut tilemap = TileMap::new(width, height, tileset.clone(), depth, autotile, physics);
 
         let texture: Handle<Image> = assets.load(tileset.atlas.clone());
         let size = TilemapSize::new(width as u32, height as u32);
@@ -297,34 +388,7 @@ pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
         let entity = commands.spawn_empty().id();
         tilemap_db.add_tilemap(depth, entity);
 
-        for x in 0..size.x {
-            for y in 0..size.y {
-                let position = TilePos::new(x, y);
-                let mut entity = commands.spawn(TileBundle {
-                    position,
-                    tilemap_id: TilemapId(entity),
-                    texture_index: TileTextureIndex(tileset.get_tile_index(tileset.default) as u32),
-                    ..Default::default()
-                });
-                if physics {
-                    entity.insert((
-                        DebugRender::none(),
-                        RigidBody::Static,
-                        Collider::rectangle(tile_width as f32 * scale, tile_height as f32 * scale),
-                        Transform::from_xyz(
-                            (x * tile_width) as f32 * scale
-                                - ((width - 1) as u32 * tile_width) as f32 * scale / 2.0,
-                            (y * tile_height) as f32 * scale
-                                - ((height - 1) as u32 * tile_height) as f32 * scale / 2.0,
-                            z,
-                        ),
-                    ));
-                }
-                let entity = entity.id();
-                tilemap.tiles[position.y as usize * tilemap.width + position.x as usize] = entity;
-                storage.set(&position, entity);
-            }
-        }
+        tilemap_fill(&mut commands, entity, &mut tilemap, &mut storage, &size);
 
         let tile_size = TilemapTileSize::new(tile_width as f32, tile_height as f32);
         let grid_size = tile_size.into();
@@ -352,6 +416,7 @@ pub struct TilemapSpawnInfo {
     pub depth: f32,
     pub tileset: String,
     pub physics: bool,
+    pub autotile: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

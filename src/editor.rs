@@ -5,8 +5,8 @@ use bevy::{
             subpane_header,
         },
         controls::{
-            FeathersCheckbox, FeathersNumberInput, FeathersSelect, NumberInputValue,
-            list_rows_from_strings,
+            FeathersButton, FeathersCheckbox, FeathersNumberInput, FeathersSelect,
+            NumberInputValue, list_rows_from_strings,
         },
         display::{caption, label},
         theme::ThemeBackgroundColor,
@@ -14,7 +14,7 @@ use bevy::{
     },
     prelude::*,
     ui::Checked,
-    ui_widgets::{ValueChange, checkbox_self_update},
+    ui_widgets::{Activate, ValueChange, checkbox_self_update},
 };
 use tiles::prelude::*;
 
@@ -42,6 +42,8 @@ pub struct EditorState {
     pub tilemap_selection: &'static str,
     pub tilemap_autotile: bool,
     pub tilemap_physics: bool,
+    pub tilemap_clear: bool,
+    pub tilemap_fill: bool,
 }
 
 impl Default for EditorState {
@@ -51,6 +53,8 @@ impl Default for EditorState {
             tilemap_selection: "tileset/bricks.ron",
             tilemap_autotile: true,
             tilemap_physics: true,
+            tilemap_clear: false,
+            tilemap_fill: false,
         }
     }
 }
@@ -147,6 +151,26 @@ fn tilemap_editor() -> impl Scene {
                 on(checkbox_self_update)
                 on(|change: On<ValueChange<bool>>, mut state: ResMut<EditorState>| {
                     state.tilemap_physics = change.value;
+                })
+                --
+                @FeathersButton {
+                    @caption: bsn! { @caption("Clear") }
+                }
+                Node {
+                    flex_grow: 1.0,
+                }
+                on(|activate: On<Activate>, mut state: ResMut<EditorState>| {
+                    state.tilemap_clear = true;
+                })
+                --
+                @FeathersButton {
+                    @caption: bsn! { @caption("Fill") }
+                }
+                Node {
+                    flex_grow: 1.0,
+                }
+                on(|activate: On<Activate>, mut state: ResMut<EditorState>| {
+                    state.tilemap_fill = true;
                 })
             ]
         ]
