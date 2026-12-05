@@ -118,18 +118,23 @@ impl TileMap {
         }
     }
 
-    pub fn set_tile_bit_basic(&mut self, pos: UVec2, value: bool) {
+    pub fn set_tile_bit_basic(&mut self, pos: UVec2, value: bool, fallback: Option<UVec2>) {
         self.bitmap.set(pos.as_ivec2(), value);
         let entity = self.tiles[pos.y as usize * self.width + pos.x as usize];
         let index = if value {
-            if let Some(&tile) = self
-                .tileset
-                .tiles
-                .get(&self.bitmap.neighbors(pos.as_ivec2()))
+            if self.autotile
+                && let Some(&tile) = self
+                    .tileset
+                    .tiles
+                    .get(&self.bitmap.neighbors(pos.as_ivec2()))
             {
                 self.tileset.get_tile_index(tile)
             } else {
-                self.tileset.get_tile_index(self.tileset.default)
+                let default = match fallback {
+                    Some(f) => f,
+                    None => self.tileset.default,
+                };
+                self.tileset.get_tile_index(default)
             }
         } else {
             self.tileset.get_tile_index(self.tileset.empty)
@@ -137,8 +142,8 @@ impl TileMap {
         self.queue.push((entity, index));
     }
 
-    pub fn set_tile_bit(&mut self, pos: UVec2, value: bool) {
-        self.set_tile_bit_basic(pos, value);
+    pub fn set_tile_bit(&mut self, pos: UVec2, value: bool, fallback: Option<UVec2>) {
+        self.set_tile_bit_basic(pos, value, fallback);
 
         if !self.autotile {
             return;
@@ -147,7 +152,7 @@ impl TileMap {
         for direction in DIRECTIONS {
             let pos = pos.as_ivec2() + direction;
             if let Some(bit) = self.bitmap.get(pos) {
-                self.set_tile_bit_basic(pos.as_uvec2(), bit);
+                self.set_tile_bit_basic(pos.as_uvec2(), bit, fallback);
             }
         }
     }
@@ -173,7 +178,7 @@ fn tilemap_clear(
         if let Some(entity) = entity {
             let pos = q_tiles.get(*entity).unwrap();
             commands.entity(*entity).despawn();
-            tilemap.set_tile_bit(pos.into(), false);
+            tilemap.set_tile_bit(pos.into(), false, None);
             storage.remove(&pos);
         }
     }
@@ -318,14 +323,18 @@ pub fn edit(
             anchor,
         ) {
             if mouse_input.pressed(MouseButton::Left)
-                && let None = storage.get(&pos)
+                && (storage.get(&pos).is_none() || !tilemap.autotile)
             {
                 let mut entity = commands.spawn(TileBundle {
                     position: pos,
                     tilemap_id: TilemapId(tilemap_entity),
-                    texture_index: TileTextureIndex(
-                        tilemap.tileset.get_tile_index(tilemap.tileset.default) as u32,
-                    ),
+                    texture_index: TileTextureIndex(tilemap.tileset.get_tile_index(
+                        if tilemap.autotile {
+                            tilemap.tileset.default
+                        } else {
+                            editor.tilemap_tile
+                        },
+                    ) as u32),
                     ..Default::default()
                 });
                 if tilemap.physics {
@@ -344,14 +353,22 @@ pub fn edit(
                 }
                 let entity = entity.id();
                 tilemap.tiles[pos.y as usize * width + pos.x as usize] = entity;
-                tilemap.set_tile_bit(pos.into(), true);
+                tilemap.set_tile_bit(
+                    pos.into(),
+                    true,
+                    if tilemap.autotile {
+                        None
+                    } else {
+                        Some(editor.tilemap_tile)
+                    },
+                );
                 storage.set(&pos, entity);
             }
             if mouse_input.pressed(MouseButton::Right)
                 && let Some(entity) = storage.get(&pos)
             {
                 commands.entity(entity).despawn();
-                tilemap.set_tile_bit(pos.into(), false);
+                tilemap.set_tile_bit(pos.into(), false, None);
                 storage.remove(&pos);
             }
         }

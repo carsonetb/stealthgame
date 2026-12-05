@@ -5,7 +5,7 @@ use bevy::{
             subpane_header,
         },
         controls::{
-            FeathersButton, FeathersCheckbox, FeathersNumberInput, FeathersSelect,
+            FeathersButton, FeathersCheckbox, FeathersNumberInput, FeathersSelect, HardLimit,
             NumberInputValue, list_rows_from_strings,
         },
         display::{caption, label},
@@ -34,6 +34,7 @@ widget_names!(
     EditorLayerInput,
     AutotileCheckbox,
     PhysicsCheckbox,
+    TilemapTileInput,
 );
 
 #[derive(Resource, Debug, Clone)]
@@ -44,6 +45,7 @@ pub struct EditorState {
     pub tilemap_physics: bool,
     pub tilemap_clear: bool,
     pub tilemap_fill: bool,
+    pub tilemap_tile: UVec2,
 }
 
 impl Default for EditorState {
@@ -55,6 +57,7 @@ impl Default for EditorState {
             tilemap_physics: true,
             tilemap_clear: false,
             tilemap_fill: false,
+            tilemap_tile: UVec2::ZERO,
         }
     }
 }
@@ -142,9 +145,52 @@ fn tilemap_editor() -> impl Scene {
                 AutotileCheckbox
                 @checkbox("Autotile")
                 on(checkbox_self_update)
-                on(|change: On<ValueChange<bool>>, mut state: ResMut<EditorState>| {
+                on(|change: On<ValueChange<bool>>, mut commands: Commands, mut state: ResMut<EditorState>, mut q_tile_input: Query<&mut Node, With<TilemapTileInput>>| {
                     state.tilemap_autotile = change.value;
+                    q_tile_input.single_mut().unwrap().display = if state.tilemap_autotile {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    };
                 })
+                --
+                Node {
+                    display: Display::None,
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6),
+                    align_items: AlignItems::Start,
+                    justify_content: JustifyContent::SpaceBetween,
+                }
+                TilemapTileInput
+                Children [
+                    @horizontal() Children [
+                        @label("Tile ID X: ")
+                        --
+                        @FeathersNumberInput
+                        NumberInputValue::I32(0)
+                        HardLimit::i32(0..=i32::MAX)
+                        Node {
+                            width: px(60.0),
+                        }
+                        on(|change: On<ValueChange<i32>>, mut editor: ResMut<EditorState>| {
+                            editor.tilemap_tile.x = change.value as u32;
+                        })
+                    ]
+                    --
+                    @horizontal() Children [
+                        @label("Tile ID Y: ")
+                        --
+                        @FeathersNumberInput
+                        NumberInputValue::I32(0)
+                        HardLimit::i32(0..=i32::MAX)
+                        Node {
+                            width: px(60.0),
+                        }
+                        on(|change: On<ValueChange<i32>>, mut editor: ResMut<EditorState>| {
+                            editor.tilemap_tile.y = change.value as u32;
+                        })
+                    ]
+                ]
                 --
                 PhysicsCheckbox
                 @checkbox("Physics")
