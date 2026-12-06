@@ -9,8 +9,8 @@ use bevy::ecs::schedule::{Chain, ScheduleConfigs};
 use bevy::ecs::system::ScheduleSystem;
 use serde::{Deserialize, Serialize};
 
-use crate::editor::EditorState;
 use crate::engine::bitmap::{Bitmap, DIRECTIONS, Neighbors};
+use crate::engine::editor::EditorState;
 use crate::engine::skew::{quad_bundle, quad_bundle_tile};
 use crate::engine::{CursorPos, SCALE, load_ron};
 
@@ -94,6 +94,7 @@ pub struct TileMap {
     pub physics: bool,
     pub autotile: bool,
     pub depth: i32,
+    pub z: f32,
     pub selected_texture: String,
 }
 
@@ -106,6 +107,7 @@ impl TileMap {
         autotile: bool,
         physics: bool,
         selected_texture: String,
+        z: f32,
     ) -> Self {
         Self {
             width,
@@ -118,6 +120,7 @@ impl TileMap {
             physics,
             autotile,
             selected_texture,
+            z,
         }
     }
 
@@ -240,6 +243,7 @@ pub fn edit(
             &mut TileMap,
             &mut TileStorage,
             &mut TilemapTexture,
+            &mut Transform,
             &TilemapSize,
             &TilemapGridSize,
             &TilemapTileSize,
@@ -256,12 +260,13 @@ pub fn edit(
         mut tilemap,
         mut storage,
         mut texture,
+        mut transform,
         map_size,
         grid_size,
         tile_size,
         map_type,
         anchor,
-        transform,
+        global_transform,
     ) in tilemap_query
     {
         if tilemap.depth != editor.tilemap_layer {
@@ -321,12 +326,19 @@ pub fn edit(
         }
 
         if editor.tilemap_selection != tilemap.selected_texture {
-            *texture = TilemapTexture::Single(assets.load(&editor.tilemap_selection));
+            let tileset: TileSet = load_ron(&editor.tilemap_selection).unwrap();
+            warn!("Cannot yet update the entire tileset, but the image will be changed.");
+            *texture = TilemapTexture::Single(assets.load(&tileset.atlas));
             tilemap.selected_texture = editor.tilemap_selection.clone();
         }
 
+        if editor.tilemap_z != tilemap.z {
+            tilemap.z = editor.tilemap_z;
+            transform.translation.z = tilemap.z;
+        }
+
         if let Some(pos) = TilePos::from_world_pos(
-            &(cursor.0 / transform.scale().xy()),
+            &(cursor.0 / global_transform.scale().xy()),
             map_size,
             grid_size,
             tile_size,
@@ -395,15 +407,15 @@ pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
            mut materials: ResMut<Assets<ColorMaterial>>| {
         let TilemapSpawnInfo {
             depth: z,
-            tileset,
+            tileset: tileset_path,
             physics,
             autotile,
-        } = tilemap_db.depths.depths[&depth].clone();
-        let width = tilemap_db.depths.width;
-        let height = tilemap_db.depths.height;
+        } = tilemap_db.layers.depths[&depth].clone();
+        let width = tilemap_db.layers.width;
+        let height = tilemap_db.layers.height;
 
-        atlas_db.load(&mut assets, &tileset);
-        let tileset: TileSet = load_ron(&tileset).unwrap();
+        atlas_db.load(&mut assets, &tileset_path);
+        let tileset: TileSet = load_ron(&tileset_path).unwrap();
         let mut tilemap = TileMap::new(
             width,
             height,
@@ -411,7 +423,8 @@ pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
             depth,
             autotile,
             physics,
-            tileset.atlas.clone(),
+            tileset_path.clone(),
+            z,
         );
 
         let texture: Handle<Image> = assets.load(tileset.atlas.clone());
@@ -465,14 +478,14 @@ pub struct LayerInfo {
 #[derive(Resource, Debug, Clone)]
 pub struct TilemapDB {
     pub tilemaps: HashMap<i32, Entity>,
-    pub depths: LayerInfo,
+    pub layers: LayerInfo,
 }
 
 impl TilemapDB {
     pub fn new(layer_info: &str) -> Self {
         Self {
             tilemaps: HashMap::new(),
-            depths: load_ron(layer_info).unwrap(),
+            layers: load_ron(layer_info).unwrap(),
         }
     }
 
@@ -497,4 +510,16 @@ pub fn spawn_tilemaps(layer_info: &str) -> ScheduleConfigs<ScheduleSystem> {
         collective_conditions: Vec::new(),
         metadata: Chain::default(),
     }
+}
+
+pub fn update_layer_info(mut state: ResMut<EditorState>, mut db: ResMut<TilemapDB>) {
+    let Some(layer) = db.layers.depths.get_mut(&state.tilemap_layer) else {
+        return;
+    };
+    layer.autotile = state.tilemap_autotile;
+    layer.physics = state.tilemap_physics;
+    if layer.tileset != state.tilemap_selection {
+        layer.tileset = state.tilemap_selection.clone();
+    }
+    layer.depth = state.tilemap_z;
 }

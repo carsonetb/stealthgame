@@ -1,14 +1,14 @@
 LayerInfo(
     depths: {
-        0: (
-            depth: 0.0,
-            tileset: "tileset/bricks.ron",
+        1: TilemapSpawnInfo(
+            depth: 0.1,
+            tileset: "tileset/rocks.ron",
             physics: true,
             autotile: true,
         ),
-        1: (
-            depth: 0.1,
-            tileset: "tileset/rocks.ron",
+        0: TilemapSpawnInfo(
+            depth: 1.0,
+            tileset: "tileset/bricks.ron",
             physics: true,
             autotile: true,
         ),

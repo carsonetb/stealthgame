@@ -12,18 +12,14 @@ use avian::prelude::*;
 use bevy::input::common_conditions::*;
 use bevy::prelude::*;
 
-use editor::editor;
 use engine::{EnginePlugin, GRAVITY, tilemap};
 
+use crate::engine::tilemap::{TilemapDB, spawn_tilemaps};
 use engine::tilemap::create_tilemap_system;
 use input::{PlayerInput, movement};
 use player::{player_animate, player_hands, player_move, player_spawn};
 use tiles::TilemapPlugin;
 
-use crate::editor::EditorState;
-use crate::engine::tilemap::{TilemapDB, spawn_tilemaps};
-
-pub mod editor;
 pub mod engine;
 pub mod input;
 pub mod legs;
@@ -50,8 +46,7 @@ fn main() {
         .insert_resource(UiTheme(create_dark_theme()))
         .insert_resource(Gravity(Vec2::NEG_Y * GRAVITY))
         .init_resource::<PlayerInput>()
-        .init_resource::<EditorState>()
-        .add_systems(Startup, (setup, editor.spawn()))
+        .add_systems(Startup, setup)
         .add_systems(
             Update,
             (

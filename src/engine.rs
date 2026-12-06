@@ -1,11 +1,19 @@
+use std::time::Duration;
+
 use avian::prelude::*;
-use bevy::prelude::*;
+use bevy::{prelude::*, time::common_conditions::on_timer};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::engine::tilemap::{TilemapDB, spawn_tilemaps};
+use crate::engine::{
+    editor::{EditorState, editor},
+    file_dialog::FileDialogPlugin,
+    tilemap::{TilemapDB, spawn_tilemaps, update_layer_info},
+};
 
 pub mod bitmap;
+pub mod editor;
 pub mod fabrik;
+pub mod file_dialog;
 pub mod skew;
 pub mod targets;
 pub mod tilemap;
@@ -56,19 +64,28 @@ pub struct EnginePlugin {
 
 impl Plugin for EnginePlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(FileDialogPlugin);
+
         app.init_gizmo_group::<DefaultGizmoConfigGroup>();
         app.init_resource::<CursorPos>();
+        app.insert_resource(EditorState::from_layers(self.layers));
         app.insert_resource(tilemap::AtlasDB::new());
         app.insert_resource(TilemapDB::new(self.layers));
+        app.insert_resource(editor::DelayTimer(Timer::from_seconds(
+            0.5,
+            TimerMode::Once,
+        )));
 
-        app.add_systems(Startup, spawn_tilemaps(self.layers));
+        app.add_systems(Startup, (spawn_tilemaps(self.layers), editor.spawn()));
         app.add_systems(PreUpdate, (cursor_system, tilemap::edit));
         app.add_systems(
             FixedUpdate,
             (
                 targets::WalkingTarget::process_system,
                 tilemap::process,
+                tilemap::update_layer_info,
                 skew::update_quads,
+                editor::init_layer_selection,
             ),
         );
     }

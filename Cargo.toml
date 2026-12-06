@@ -21,6 +21,7 @@ log = { version = "*", features = [
 ] }
 tiles = { version = "0.20.0", package = "bevy_ecs_tilemap" }
 aseprite = { version = "0.10.0", package = "bevy_aseprite_ultra" }
+rfd = "0.18.0"
 
 [profile.dev]
 opt-level = 1
