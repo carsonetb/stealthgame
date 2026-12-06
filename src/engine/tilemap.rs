@@ -94,6 +94,7 @@ pub struct TileMap {
     pub physics: bool,
     pub autotile: bool,
     pub depth: i32,
+    pub selected_texture: String,
 }
 
 impl TileMap {
@@ -104,6 +105,7 @@ impl TileMap {
         depth: i32,
         autotile: bool,
         physics: bool,
+        selected_texture: String,
     ) -> Self {
         Self {
             width,
@@ -115,6 +117,7 @@ impl TileMap {
             depth,
             physics,
             autotile,
+            selected_texture,
         }
     }
 
@@ -230,11 +233,13 @@ pub fn edit(
     cursor: Res<CursorPos>,
     mut editor: ResMut<EditorState>,
     mouse_input: Res<ButtonInput<MouseButton>>,
+    assets: Res<AssetServer>,
     tilemap_query: Query<
         (
             Entity,
             &mut TileMap,
             &mut TileStorage,
+            &mut TilemapTexture,
             &TilemapSize,
             &TilemapGridSize,
             &TilemapTileSize,
@@ -250,6 +255,7 @@ pub fn edit(
         tilemap_entity,
         mut tilemap,
         mut storage,
+        mut texture,
         map_size,
         grid_size,
         tile_size,
@@ -312,6 +318,11 @@ pub fn edit(
                 map_size,
             );
             editor.tilemap_fill = false;
+        }
+
+        if editor.tilemap_selection != tilemap.selected_texture {
+            *texture = TilemapTexture::Single(assets.load(&editor.tilemap_selection));
+            tilemap.selected_texture = editor.tilemap_selection.clone();
         }
 
         if let Some(pos) = TilePos::from_world_pos(
@@ -393,7 +404,15 @@ pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
 
         atlas_db.load(&mut assets, &tileset);
         let tileset: TileSet = load_ron(&tileset).unwrap();
-        let mut tilemap = TileMap::new(width, height, tileset.clone(), depth, autotile, physics);
+        let mut tilemap = TileMap::new(
+            width,
+            height,
+            tileset.clone(),
+            depth,
+            autotile,
+            physics,
+            tileset.atlas.clone(),
+        );
 
         let texture: Handle<Image> = assets.load(tileset.atlas.clone());
         let size = TilemapSize::new(width as u32, height as u32);

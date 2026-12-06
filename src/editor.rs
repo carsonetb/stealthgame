@@ -6,14 +6,14 @@ use bevy::{
         },
         controls::{
             FeathersButton, FeathersCheckbox, FeathersNumberInput, FeathersSelect, HardLimit,
-            NumberInputValue, list_rows_from_strings,
+            NumberInputValue, OptionIndex, list_rows_from_strings,
         },
         display::{caption, label},
         theme::ThemeBackgroundColor,
         tokens,
     },
     prelude::*,
-    ui::Checked,
+    ui::{Checked, Selected},
     ui_widgets::{Activate, ValueChange, checkbox_self_update},
 };
 use tiles::prelude::*;
@@ -40,7 +40,7 @@ widget_names!(
 #[derive(Resource, Debug, Clone)]
 pub struct EditorState {
     pub tilemap_layer: i32,
-    pub tilemap_selection: &'static str,
+    pub tilemap_selection: String,
     pub tilemap_autotile: bool,
     pub tilemap_physics: bool,
     pub tilemap_clear: bool,
@@ -52,7 +52,7 @@ impl Default for EditorState {
     fn default() -> Self {
         Self {
             tilemap_layer: 0,
-            tilemap_selection: "tileset/bricks.ron",
+            tilemap_selection: "tileset/bricks.png".into(),
             tilemap_autotile: true,
             tilemap_physics: true,
             tilemap_clear: false,
@@ -61,6 +61,12 @@ impl Default for EditorState {
         }
     }
 }
+
+const ATLASES: &[&str] = &[
+    "tileset/bricks.png",
+    "tileset/example.png",
+    "tileset/rocks.png",
+];
 
 pub fn editor() -> impl Scene {
     bsn! {
@@ -114,16 +120,47 @@ fn tilemap_editor() -> impl Scene {
                     Node {
                         width: px(60.0),
                     }
-                    on(|change: On<ValueChange<i32>>, mut commands: Commands, mut state: ResMut<EditorState>, tilemap_db: Res<TilemapDB>, q_tilemap: Query<&TileMap>, q_physics: Query<Entity, With<PhysicsCheckbox>>| {
+                    on(|
+                        change: On<ValueChange<i32>>,
+                        mut commands: Commands,
+                        mut state: ResMut<EditorState>,
+                        tilemap_db: Res<TilemapDB>,
+                        q_tilemap: Query<&TileMap>,
+                        q_physics: Query<Entity, With<PhysicsCheckbox>>,
+                        q_autotile: Query<Entity, With<AutotileCheckbox>>,
+                        q_selection: Query<Entity, With<TilesetSelection>>,
+                        q_children: Query<&Children>,
+                        q_option: Query<&OptionIndex>,
+                    | {
+                        if state.tilemap_layer == change.value {
+                            return;
+                        }
                         state.tilemap_layer = change.value;
                         if let Some(entity) = tilemap_db.tilemaps.get(&state.tilemap_layer) {
                             let tilemap = q_tilemap.get(*entity).unwrap();
+
+                            state.tilemap_physics = tilemap.physics;
+                            state.tilemap_autotile = tilemap.autotile;
+                            state.tilemap_selection = tilemap.selected_texture.clone();
+
                             let mut checkbox = commands.entity(q_physics.single().unwrap());
                             if tilemap.physics {
                                 checkbox.insert(Checked);
                             } else {
                                 checkbox.remove::<Checked>();
                             }
+
+                            let mut checkbox = commands.entity(q_autotile.single().unwrap());
+                            if tilemap.autotile {
+                                checkbox.insert(Checked);
+                            } else {
+                                checkbox.remove::<Checked>();
+                            }
+
+                            let mut selection = q_selection.single().unwrap();
+                            let index = ATLASES.iter().position(|&s| s == &tilemap.selected_texture).unwrap();
+                            println!("{}", tilemap.selected_texture);
+                            set_select_index(&mut commands, selection, index, &q_children, &q_option);
                         }
                     })
                 ]
@@ -134,12 +171,11 @@ fn tilemap_editor() -> impl Scene {
                     --
                     TilesetSelection
                     @FeathersSelect {
-                        @options: list_rows_from_strings([
-                            "tileset/bricks.ron",
-                            "tileset/example.ron",
-                            "tileset/rocks.ron",
-                        ], Some(0)),
+                        @options: list_rows_from_strings(ATLASES, Some(0)),
                     }
+                    on(|change: On<ValueChange<Entity>>, q_index: Query<&OptionIndex>, mut editor: ResMut<EditorState>| {
+                        editor.tilemap_selection = ATLASES[q_index.get(change.value).unwrap().0].into();
+                    })
                 ]
                 --
                 AutotileCheckbox
@@ -240,6 +276,24 @@ fn horizontal() -> impl Scene {
             column_gap: px(6),
             align_items: AlignItems::Start,
             justify_content: JustifyContent::SpaceBetween,
+        }
+    }
+}
+
+pub fn set_select_index(
+    commands: &mut Commands,
+    select_entity: Entity,
+    target_index: usize,
+    q_children: &Query<&Children>,
+    q_option: &Query<&OptionIndex>,
+) {
+    for descendant in q_children.iter_descendants(select_entity) {
+        if let Ok(opt) = q_option.get(descendant) {
+            if opt.0 == target_index {
+                commands.entity(descendant).insert(Selected);
+            } else {
+                commands.entity(descendant).remove::<Selected>();
+            }
         }
     }
 }
