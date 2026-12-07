@@ -20,9 +20,9 @@ use ron::ser::PrettyConfig;
 use tiles::prelude::*;
 
 use crate::engine::{
-    file_dialog::spawn_save_dialog,
+    file_dialog::{spawn_load_dialog, spawn_save_dialog},
     load_ron,
-    tilemap::{LayerInfo, TileMap, TilemapDB},
+    tilemap::{LayerInfo, LoadTilemapsDialog, TileMap, TilemapDB, save_tilemaps},
 };
 
 macro_rules! widget_names {
@@ -91,7 +91,7 @@ const ATLASES: &[&str] = &[
     "tileset/rocks.ron",
 ];
 
-pub fn editor() -> impl Scene {
+fn editor() -> impl Scene {
     bsn! {
         Node {
             width: percent(100),
@@ -182,7 +182,28 @@ fn tilemap_editor() -> impl Scene {
                 Node {
                     flex_grow: 1.0,
                 }
-                on(|activate: On<Activate>| {
+                on(|activate: On<Activate>,
+                    mut commands: Commands,
+                    db: Res<TilemapDB>,
+                    q_tilemaps: Query<(&TileMap, &TileStorage, &TilemapSize)>,
+                    q_tiles: Query<&TileTextureIndex>
+                | {
+                    let data = save_tilemaps(&db, &q_tilemaps, &q_tiles);
+                    spawn_save_dialog(
+                        &mut commands,
+                        ron::ser::to_string_pretty(&data, ron::ser::PrettyConfig::default().struct_names(true)).unwrap()
+                    );
+                })
+                --
+                @FeathersButton {
+                    @caption: bsn! { @caption("Load level") }
+                }
+                Node {
+                    flex_grow: 1.0,
+                }
+                on(|activate: On<Activate>, mut commands: Commands| {
+                    let entity = spawn_load_dialog(&mut commands);
+                    commands.entity(entity).insert(LoadTilemapsDialog);
                 })
             ]
         ]
@@ -389,9 +410,9 @@ fn vertical() -> impl Scene {
 }
 
 #[derive(Resource, Deref, DerefMut)]
-pub struct DelayTimer(pub Timer);
+struct DelayTimer(pub Timer);
 
-pub fn init_layer_selection(
+fn init_layer_selection(
     mut commands: Commands,
     time: Res<Time>,
     mut state: ResMut<EditorState>,
@@ -411,7 +432,7 @@ pub fn init_layer_selection(
     }
 }
 
-pub fn set_select_index(
+fn set_select_index(
     commands: &mut Commands,
     select_entity: Entity,
     target_index: usize,
@@ -426,5 +447,25 @@ pub fn set_select_index(
                 commands.entity(descendant).remove::<Selected>();
             }
         }
+    }
+}
+
+pub struct EditorPlugin {
+    layers: &'static str,
+}
+
+impl EditorPlugin {
+    pub fn new(layers: &'static str) -> Self {
+        Self { layers }
+    }
+}
+
+impl Plugin for EditorPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(EditorState::from_layers(self.layers));
+        app.insert_resource(DelayTimer(Timer::from_seconds(0.5, TimerMode::Once)));
+
+        app.add_systems(Startup, editor.spawn());
+        app.add_systems(FixedUpdate, init_layer_selection);
     }
 }

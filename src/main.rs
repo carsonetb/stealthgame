@@ -14,7 +14,7 @@ use bevy::prelude::*;
 
 use engine::{EnginePlugin, GRAVITY, tilemap};
 
-use crate::engine::tilemap::{TilemapDB, spawn_tilemaps};
+use crate::engine::tilemap::TilemapDB;
 use engine::tilemap::create_tilemap_system;
 use input::{PlayerInput, movement};
 use player::{player_animate, player_hands, player_move, player_spawn};

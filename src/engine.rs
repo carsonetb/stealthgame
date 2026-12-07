@@ -1,13 +1,13 @@
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use avian::prelude::*;
 use bevy::{prelude::*, time::common_conditions::on_timer};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::engine::{
-    editor::{EditorState, editor},
+    editor::{EditorPlugin, EditorState},
     file_dialog::FileDialogPlugin,
-    tilemap::{TilemapDB, spawn_tilemaps, update_layer_info},
+    tilemap::{TilemapDB, TilemapPlugin},
 };
 
 pub mod bitmap;
@@ -48,6 +48,17 @@ pub fn load_ron<T: DeserializeOwned>(file: &str) -> Option<T> {
     }
 }
 
+pub fn load_ron_absolute<T: DeserializeOwned>(file: PathBuf) -> Option<T> {
+    let string = std::fs::read_to_string(&file).expect(&format!("Could not find file {file:?}"));
+    match ron::from_str(&string) {
+        Ok(data) => Some(data),
+        Err(e) => {
+            eprintln!("Error loading {file:?}: {e}");
+            None
+        }
+    }
+}
+
 pub fn store_binary<T: Serialize>(file: &str, value: T) {
     let bytes = postcard::to_stdvec(&value).expect("Could not serialize struct?");
     std::fs::write(format!("assets/{file}"), bytes).unwrap();
@@ -64,29 +75,19 @@ pub struct EnginePlugin {
 
 impl Plugin for EnginePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FileDialogPlugin);
+        app.add_plugins((
+            FileDialogPlugin,
+            TilemapPlugin::new(self.layers),
+            EditorPlugin::new(self.layers),
+        ));
 
         app.init_gizmo_group::<DefaultGizmoConfigGroup>();
         app.init_resource::<CursorPos>();
-        app.insert_resource(EditorState::from_layers(self.layers));
-        app.insert_resource(tilemap::AtlasDB::new());
-        app.insert_resource(TilemapDB::new(self.layers));
-        app.insert_resource(editor::DelayTimer(Timer::from_seconds(
-            0.5,
-            TimerMode::Once,
-        )));
 
-        app.add_systems(Startup, (spawn_tilemaps(self.layers), editor.spawn()));
-        app.add_systems(PreUpdate, (cursor_system, tilemap::edit));
+        app.add_systems(PreUpdate, cursor_system);
         app.add_systems(
             FixedUpdate,
-            (
-                targets::WalkingTarget::process_system,
-                tilemap::process,
-                tilemap::update_layer_info,
-                skew::update_quads,
-                editor::init_layer_selection,
-            ),
+            (targets::WalkingTarget::process_system, skew::update_quads),
         );
     }
 }
