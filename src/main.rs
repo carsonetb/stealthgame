@@ -20,6 +20,7 @@ use input::{PlayerInput, movement};
 use player::{player_animate, player_hands, player_move, player_spawn};
 use tiles::TilemapPlugin;
 
+pub mod animation;
 pub mod engine;
 pub mod input;
 pub mod legs;
@@ -40,6 +41,7 @@ fn main() {
             },
             AsepriteUltraPlugin,
             FeathersPlugins,
+            animation::AnimationPlugin,
             // PhysicsDebugPlugin,
         ))
         // .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.12)))
@@ -60,8 +62,9 @@ fn main() {
             (
                 legs::stand,
                 legs::locomote,
-                legs::render,
                 legs::animate,
+                legs::render,
+                legs::balance,
                 player_move,
                 player_animate,
                 // player_hands,

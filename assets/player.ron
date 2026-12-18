@@ -1,5 +1,5 @@
 Player(
-    spritesheet: "player.aseprite",
+    spritesheet: "player_new.aseprite",
 
     width: 15.0,
     height: 25.0,

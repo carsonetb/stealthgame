@@ -227,6 +227,8 @@ pub fn jump(query: Query<(Forces, &DesiredVelocity, &Legged), With<Legs>>) {
     }
 }
 
+const DEBUG_COLOR: Color = Color::srgb(0.207843137, 0.68627451, 0.68627451);
+
 pub fn render(mut gizmos: Gizmos, query: Query<(&mut Legged, &Transform), With<RigidBody>>) {
     for (mut legged, transform) in query {
         let origin = transform.translation.xy();
@@ -241,7 +243,7 @@ pub fn render(mut gizmos: Gizmos, query: Query<(&mut Legged, &Transform), With<R
                 gizmos.line_2d(
                     origin,
                     origin + (end - origin).normalize() * (l1 + l2),
-                    Color::srgb(1.0, 0.0, 1.0),
+                    DEBUG_COLOR,
                 );
             }
             let elbow_angle =
@@ -253,8 +255,8 @@ pub fn render(mut gizmos: Gizmos, query: Query<(&mut Legged, &Transform), With<R
             let shoulder_angle = atan2(end.y - origin.y, end.x - origin.x)
                 - atan2(l1 * elbow_angle.sin(), l1 + l2 * elbow_angle.cos());
             let middle = origin + Vec2::new(l1 * shoulder_angle.cos(), l2 * shoulder_angle.sin());
-            gizmos.line_2d(origin, middle, Color::srgb(1.0, 0.0, 1.0));
-            gizmos.line_2d(middle, end, Color::srgb(1.0, 0.0, 1.0));
+            gizmos.line_2d(origin, middle, DEBUG_COLOR);
+            gizmos.line_2d(middle, end - Vec2::new(0.0, 6.0), DEBUG_COLOR);
         }
     }
 }
@@ -318,5 +320,28 @@ pub fn animate(q_legged: Query<(Forces, &mut Legged, &Transform), With<RigidBody
                 );
             }
         }
+    }
+}
+
+#[derive(Component)]
+pub struct BodyHead;
+
+#[derive(Component, Default, Debug, Clone, Copy)]
+pub struct PreviousVelocity(pub Vec2);
+
+pub fn balance(
+    time: Res<Time>,
+    query: Query<(Forces, &ConnectedBodies), With<BodyHead>>,
+    mut other_query: Query<(Forces, &mut PreviousVelocity), Without<BodyHead>>,
+) {
+    for (mut forces, connected) in query {
+        let (other_forces, mut previous) = other_query.get_mut(connected.0[0]).unwrap();
+        let acceleration = previous.0 - other_forces.linear_velocity() / time.delta_secs();
+        forces.apply_force(
+            Vec2::new(0.0, 600.0)
+                - 0.01 * acceleration
+                - 2.0 * (forces.linear_velocity() - other_forces.linear_velocity()),
+        );
+        previous.0 = forces.linear_velocity();
     }
 }

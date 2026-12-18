@@ -10,12 +10,15 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    animation::{ConnectedSprite, PointTowards},
     engine::{
         CursorPos, GameLayer, load_ron,
         targets::{WalkingState, WalkingTarget},
     },
     input::PlayerInput,
-    legs::{DesiredVelocity, Elbow, Facing, Leg, Legged},
+    legs::{
+        BodyHead, ConnectedBodies, DesiredVelocity, Elbow, Facing, Leg, Legged, PreviousVelocity,
+    },
 };
 
 #[derive(Component, Default, Clone, Serialize, Deserialize)]
@@ -69,23 +72,28 @@ pub fn player_spawn(player: &'static str) -> ScheduleConfigs<ScheduleSystem> {
 
         let cursor = *cursor.clone();
 
-        commands
+        let arms = commands.spawn_empty().id();
+
+        let legs = commands
             .spawn((
+                player.clone(),
                 LockedAxes::ROTATION_LOCKED,
                 RigidBody::Dynamic,
                 Collider::circle(10.0),
-                Mass(1.0),
+                Mass(0.5),
                 Dominance(1),
                 Restitution::new(0.1),
                 CollisionLayers::new(GameLayer::Player, [GameLayer::Default, GameLayer::Player]),
                 Transform::from_xyz(cursor.x, cursor.y, -1.0),
+                PreviousVelocity(Vec2::ZERO),
                 DesiredVelocity(Vec2::ZERO),
+                ConnectedBodies(vec![arms]),
                 Legged {
                     facing: Facing::Left,
                     legs: vec![
                         Leg::new(
                             vec![Vec2::new(0.2, -1.0)],
-                            Vec2::new(3.0, 0.0),
+                            Vec2::new(7.5, 0.0),
                             Vec2::new(0.3, -1.0),
                             28.0,
                             160.0,
@@ -95,7 +103,7 @@ pub fn player_spawn(player: &'static str) -> ScheduleConfigs<ScheduleSystem> {
                         ),
                         Leg::new(
                             vec![Vec2::new(-0.2, -1.0)],
-                            Vec2::new(-3.0, 0.0),
+                            Vec2::new(-7.5, 0.0),
                             Vec2::new(-0.3, -1.0),
                             28.0,
                             160.0,
@@ -105,34 +113,45 @@ pub fn player_spawn(player: &'static str) -> ScheduleConfigs<ScheduleSystem> {
                         ),
                     ],
                 },
-                player.clone(),
             ))
-            .with_children(|parent| {
-                // let player_entity = parent.target_entity();
+            .id();
 
-                parent.spawn((
-                    AseAnimation {
-                        aseprite: server.load(&player.spritesheet),
-                        animation: Animation::tag("stand").with_speed(0.0),
-                    },
-                    Sprite::default(),
-                    Transform::from_xyz(-3.0, -8.0, 0.0).with_scale(Vec3::splat(3.0)),
-                ));
+        commands.entity(arms).insert((
+            player.clone(),
+            BodyHead,
+            Legged {
+                facing: Facing::Left,
+                legs: vec![],
+            },
+            LockedAxes::ROTATION_LOCKED,
+            RigidBody::Dynamic,
+            Collider::circle(10.0),
+            Mass(0.5),
+            Dominance(1),
+            Restitution::new(0.1),
+            CollisionLayers::new(GameLayer::Player, [GameLayer::Default, GameLayer::Player]),
+            Transform::from_xyz(cursor.x, cursor.y + 20.0, -1.0),
+            ConnectedBodies(vec![legs]),
+        ));
 
-                //                 let left_hand = parent.spawn(hand_bundle(&player, -player.width - 5.0)).id();
-                //                 parent.spawn(
-                //                     DistanceJoint::new(parent.target_entity(), left_hand)
-                //                         .with_max_distance(player.arm_max_distance)
-                //                         .with_local_anchor1(player.arm_offset.with_x(-player.arm_offset.x)),
-                //                 );
-                //
-                //                 let right_hand = parent.spawn(hand_bundle(&player, player.width + 5.0)).id();
-                //                 parent.spawn(
-                //                     DistanceJoint::new(parent.target_entity(), right_hand)
-                //                         .with_max_distance(player.arm_max_distance)
-                //                         .with_local_anchor1(player.arm_offset),
-                //                 );
-            });
+        commands.spawn((
+            ConnectedSprite(arms),
+            PointTowards {
+                what: legs,
+                also: None,
+                backwards: false,
+                offset: -12.0,
+                mix: Some((Vec2::NEG_Y, 0.2)),
+            },
+            AseAnimation {
+                aseprite: server.load(&player.spritesheet),
+                animation: Animation::default(),
+            },
+            Sprite::default(),
+            Transform::from_xyz(-0.0, -80.0, 0.0).with_scale(Vec3::splat(3.0)),
+        ));
+
+        commands.spawn(DistanceJoint::new(legs, arms).with_limits(38.0, 40.0));
     })
     .into_configs()
 }

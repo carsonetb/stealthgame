@@ -150,7 +150,7 @@ impl TileMap {
         } else {
             self.tileset.get_tile_index(self.tileset.empty)
         };
-        self.queue.push((entity, index));
+        self.queue.push((entity, dbg!(index)));
     }
 
     pub fn set_tile_bit(&mut self, pos: UVec2, value: bool, fallback: Option<UVec2>) {
@@ -223,6 +223,7 @@ pub fn create_tilemap(
     tilemap_db: &mut ResMut<TilemapDB>,
     atlas_db: &mut ResMut<AtlasDB>,
     assets: &mut ResMut<AssetServer>,
+    fill: bool,
 ) -> Entity {
     let TilemapSpawnInfo {
         depth: z,
@@ -256,7 +257,9 @@ pub fn create_tilemap(
     let entity = commands.spawn_empty().id();
     tilemap_db.add_tilemap(depth, entity);
 
-    tilemap_fill(commands, entity, &mut tilemap, &mut storage, &size);
+    if fill {
+        tilemap_fill(commands, entity, &mut tilemap, &mut storage, &size);
+    }
 
     let tile_size = TilemapTileSize::new(tile_width as f32, tile_height as f32);
     let grid_size = tile_size.into();
@@ -279,7 +282,7 @@ pub fn create_tilemap(
     entity
 }
 
-pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
+pub fn create_tilemap_system(depth: i32, fill: bool) -> ScheduleConfigs<ScheduleSystem> {
     (move |mut commands: Commands,
            mut tilemap_db: ResMut<TilemapDB>,
            mut atlas_db: ResMut<AtlasDB>,
@@ -290,6 +293,7 @@ pub fn create_tilemap_system(depth: i32) -> ScheduleConfigs<ScheduleSystem> {
             &mut tilemap_db,
             &mut atlas_db,
             &mut assets,
+            fill,
         );
     })
     .into_configs()
@@ -347,6 +351,8 @@ fn poll_load_tilemaps(
     mut tilemap_db: ResMut<TilemapDB>,
     mut atlas_db: ResMut<AtlasDB>,
     mut assets: ResMut<AssetServer>,
+    mut q_tilemaps: Query<(&mut TileMap, &mut TileStorage)>,
+    q_tiles: Query<&TilePos>,
     q_dialog: Query<(Entity, &mut LoadFile), With<LoadTilemapsDialog>>,
 ) {
     for (entity, mut load) in q_dialog {
@@ -354,6 +360,8 @@ fn poll_load_tilemaps(
             commands.entity(entity).despawn();
 
             for (_, &entity) in &tilemap_db.tilemaps {
+                let (mut tilemap, mut storage) = q_tilemaps.get_mut(entity).unwrap();
+                tilemap_clear(&mut commands, &mut tilemap, &mut storage, &q_tiles);
                 commands.entity(entity).despawn();
             }
             tilemap_db.tilemaps.clear();
@@ -369,6 +377,7 @@ fn poll_load_tilemaps(
                     &mut tilemap_db,
                     &mut atlas_db,
                     &mut assets,
+                    false,
                 );
                 let (width, height) = (tilemap_db.layers.width, tilemap_db.layers.height);
                 commands.queue(move |world: &mut World| {
@@ -378,13 +387,54 @@ fn poll_load_tilemaps(
                             let pos = UVec2::new(x as u32, y as u32);
                             let i = y * width + x;
                             let (state, id) = data.states[i];
-                            tilemap.set_tile_bit(pos, state, Some(id));
+                            tilemap.set_tile_bit(pos, dbg!(state), Some(id));
                         }
                     }
                 });
             }
         }
     }
+}
+
+fn tilemap_spawn_tile(
+    commands: &mut Commands,
+    tilemap: &mut TileMap,
+    storage: &mut TileStorage,
+    tilemap_entity: Entity,
+    pos: TilePos,
+    fallback: Option<UVec2>,
+) {
+    let (tile_width, tile_height) = (tilemap.tileset.tilesize.x, tilemap.tileset.tilesize.y);
+    let (width, height) = (tilemap.width, tilemap.height);
+
+    let mut entity = commands.spawn(TileBundle {
+        position: pos,
+        tilemap_id: TilemapId(tilemap_entity),
+        texture_index: TileTextureIndex(tilemap.tileset.get_tile_index(if tilemap.autotile {
+            tilemap.tileset.default
+        } else {
+            fallback.unwrap_or(tilemap.tileset.default)
+        }) as u32),
+        ..Default::default()
+    });
+    if tilemap.physics {
+        entity.insert((
+            DebugRender::none(),
+            RigidBody::Static,
+            Collider::rectangle(tile_width as f32 * SCALE, tile_height as f32 * SCALE),
+            Transform::from_xyz(
+                (pos.x * tile_width) as f32 * SCALE
+                    - ((width - 1) as u32 * tile_width) as f32 * SCALE / 2.0,
+                (pos.y * tile_height) as f32 * SCALE
+                    - ((height - 1) as u32 * tile_height) as f32 * SCALE / 2.0,
+                0.0,
+            ),
+        ));
+    }
+    let entity = entity.id();
+    tilemap.tiles[pos.y as usize * width + pos.x as usize] = entity;
+    tilemap.set_tile_bit(pos.into(), true, fallback);
+    storage.set(&pos, entity);
 }
 
 fn edit(
@@ -504,44 +554,14 @@ fn edit(
             if mouse_input.pressed(MouseButton::Left)
                 && (storage.get(&pos).is_none() || !tilemap.autotile)
             {
-                let mut entity = commands.spawn(TileBundle {
-                    position: pos,
-                    tilemap_id: TilemapId(tilemap_entity),
-                    texture_index: TileTextureIndex(tilemap.tileset.get_tile_index(
-                        if tilemap.autotile {
-                            tilemap.tileset.default
-                        } else {
-                            editor.tilemap_tile
-                        },
-                    ) as u32),
-                    ..Default::default()
-                });
-                if tilemap.physics {
-                    entity.insert((
-                        DebugRender::none(),
-                        RigidBody::Static,
-                        Collider::rectangle(tile_width as f32 * SCALE, tile_height as f32 * SCALE),
-                        Transform::from_xyz(
-                            (pos.x * tile_width) as f32 * SCALE
-                                - ((width - 1) as u32 * tile_width) as f32 * SCALE / 2.0,
-                            (pos.y * tile_height) as f32 * SCALE
-                                - ((height - 1) as u32 * tile_height) as f32 * SCALE / 2.0,
-                            0.0,
-                        ),
-                    ));
-                }
-                let entity = entity.id();
-                tilemap.tiles[pos.y as usize * width + pos.x as usize] = entity;
-                tilemap.set_tile_bit(
-                    pos.into(),
-                    true,
-                    if tilemap.autotile {
-                        None
-                    } else {
-                        Some(editor.tilemap_tile)
-                    },
+                tilemap_spawn_tile(
+                    &mut commands,
+                    tilemap,
+                    &mut storage,
+                    tilemap_entity,
+                    pos,
+                    Some(editor.tilemap_tile),
                 );
-                storage.set(&pos, entity);
             }
             if mouse_input.pressed(MouseButton::Right)
                 && let Some(entity) = storage.get(&pos)
@@ -627,7 +647,7 @@ fn spawn_tilemaps(layer_info: &str) -> ScheduleConfigs<ScheduleSystem> {
     let configs = info
         .depths
         .keys()
-        .map(|d| create_tilemap_system(*d))
+        .map(|d| create_tilemap_system(*d, true))
         .collect::<Vec<_>>();
 
     ScheduleConfigs::Configs {

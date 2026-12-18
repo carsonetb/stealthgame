@@ -7,9 +7,9 @@ LayerInfo(
             autotile: true,
         ),
         1: TilemapSpawnInfo(
-            depth: 0.1,
+            depth: -1.0,
             tileset: "tileset/rocks.ron",
-            physics: true,
+            physics: false,
             autotile: true,
         ),
     },
